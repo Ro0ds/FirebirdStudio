@@ -7,7 +7,14 @@ namespace FirebirdStudio.Desktop.Views;
 public sealed class MetadataObjectLabelConverter : FuncValueConverter<DatabaseMetadataObject, string?>
 {
     public MetadataObjectLabelConverter() : base(item =>
-        item?.Kind == "Category" ? StudioText.MetadataCategoryName(item.Name) : item?.Name)
     {
-    }
+        if (item?.Kind != "Category")
+            return item?.Name;
+
+        var category = StudioText.MetadataCategoryName(item.Name);
+        return item.TotalObjectCount is { } count
+            ? $"{category} ({count.ToString("N0", StudioText.Culture)})"
+            : category;
+    })
+    { }
 }

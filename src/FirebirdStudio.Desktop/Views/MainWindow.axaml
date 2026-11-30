@@ -279,7 +279,7 @@
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <ToolTip.Tip>
                       <MultiBinding StringFormat="{}{0}&#10;{1}">
-                        <Binding Path="Name" />
+                        <Binding Converter="{StaticResource MetadataObjectLabel}" />
                         <Binding Path="Details" />
                       </MultiBinding>
                     </ToolTip.Tip>
