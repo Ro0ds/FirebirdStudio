@@ -143,7 +143,7 @@
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionStopIcon}" />
               </MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="{loc:StudioText ClearQueuedQueries}" x:Name="ClearQueuedQueriesMenuItem" IsEnabled="False" />
+            <MenuItem Header="{loc:StudioText SqlQueue}" x:Name="QueryQueueMenuItem" IsEnabled="False" />
           </MenuItem>
           <MenuItem Header="{loc:StudioText ViewMenu}">
             <MenuItem Header="{loc:StudioText QueryHistory}">
@@ -433,12 +433,8 @@
           <GridSplitter Grid.Row="1" Height="3" HorizontalAlignment="Stretch"
                         ResizeDirection="Rows" Margin="3,0,0,0" AutomationProperties.Name="{loc:StudioText ResizeOutput}" />
           <TabControl Grid.Row="2" x:Name="ResultsMessagesTabs">
-            <TabItem x:Name="ResultsTab" Header="{loc:StudioText Results}">
-              <views:QueryResultsView x:Name="QueryResults" />
-            </TabItem>
-            <TabItem x:Name="MessagesTab" Header="{loc:StudioText Messages}">
-              <views:MessagesView x:Name="Messages" />
-            </TabItem>
+            <TabItem x:Name="ResultsTab" Header="{loc:StudioText Results}" />
+            <TabItem x:Name="MessagesTab" Header="{loc:StudioText Messages}" />
           </TabControl>
         </Grid>
         <GridSplitter Grid.Column="1" ResizeDirection="Columns" x:Name="HistorySplitter" />
@@ -477,8 +473,9 @@
                      VerticalAlignment="Center" IsVisible="False"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}" />
         </StackPanel>
-        <TextBlock Grid.Column="2" x:Name="QueuedQueriesStatusText" Classes="secondary"
-                   Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="False" />
+        <Button Grid.Column="2" x:Name="QueryQueueButton" Classes="action compact"
+                Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="False"
+                ToolTip.Tip="{loc:StudioText SqlQueue}" />
       </Grid>
     </Border>
   </Grid>

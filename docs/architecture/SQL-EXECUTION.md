@@ -2,8 +2,8 @@
 
 ## Current behavior
 
-- Execute captures the SQL, its parameters, and the active connection session. Requests submitted during execution enter a FIFO queue. The footer shows the number of pending requests.
-- The Results tab displays the latest execution. Completed executions retain their individual status and duration in Messages and query history. Use **Query → Clear queued queries** to withdraw pending requests.
+- Execute captures the SQL, its parameters, and the active connection session. Each editor runs its own FIFO queue. Different editors can execute concurrently, using temporary Firebird attachments when the primary connection is busy.
+- Each editor displays its latest results and its SQL messages. The footer opens **SQL queues**, where you can cancel a single query, stop a tab's queue, or stop all queues. Stopping a queue requests cancellation of its active query and removes its pending requests.
 - Catalog and table inspection use a separate Firebird attachment when the primary connection is busy. Firebird transaction locks and server load can still affect these reads.
 - Each execution submits one statement through the Firebird ADO.NET provider. Multi-statement scripts are not supported yet.
 - A provider transaction is opened for the statement. The transaction is committed after successful execution; rollback is attempted when execution fails or is cancelled.

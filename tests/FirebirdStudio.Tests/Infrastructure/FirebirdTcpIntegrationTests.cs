@@ -186,6 +186,12 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("ação", Assert.Single(data.Rows));
             Assert.False(query.IsCompleted, "The primary query must remain active while browsing completes.");
 
+            var parallel = await sessions.ExecuteSqlAsync(profileId, "SELECT CURRENT_CONNECTION FROM RDB$DATABASE",
+                browseTimeout.Token, allowParallel: true);
+            var parallelAttachment = long.Parse(Assert.Single(Assert.Single(parallel.Rows)), CultureInfo.InvariantCulture);
+            Assert.NotEqual(attachmentId, parallelAttachment);
+            Assert.False(query.IsCompleted, "The second statement must complete while the primary query is active.");
+
             await queryCancellation.CancelAsync();
             var exception = await Record.ExceptionAsync(() => query.WaitAsync(TimeSpan.FromSeconds(15), ct));
             Assert.True(exception is OperationCanceledException ||

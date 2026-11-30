@@ -29,7 +29,7 @@ Repeat the same steps at least once in the same process to distinguish the first
 
 For a slow query with a single result, such as a count on a large table, check that the footer shows the query's start time and updates its elapsed time while you switch between **Results** and **Messages**. Capture the **SQL results** entry after it finishes. Repeat once using **Cancel Query** to check that the interface remains usable while cancellation completes.
 
-While a slow read is active, open a table inspector and check whether its fields and first page appear. Submit another statement and verify that the footer counts it as pending, then that it runs after the first statement. The moving segment in the footer shows activity.
+While a slow read is active, open a table inspector and check whether its fields and first page appear. Submit two statements in a second SQL editor and verify they run in order while the first editor is still active. Switch between editors to check their results and messages. Open **SQL queues** from the footer and exercise cancellation of one request, a tab's queue, and all queues. The moving segment in the footer shows activity.
 
 ## Read the measurements
 

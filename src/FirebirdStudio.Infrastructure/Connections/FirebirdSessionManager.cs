@@ -14,6 +14,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
 {
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private readonly SemaphoreSlim _browseGate = new(1, 1);
+    private readonly object _parallelSync = new();
     private readonly ConcurrentDictionary<Guid, ActiveSession> _sessions = new();
     private readonly IFirebirdProviderConnectionFactory _connectionFactory;
     private bool _disposed;
@@ -134,15 +135,31 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_sessions.TryGetValue(profileId, out var session))
             {
-                await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                Task parallelCompletion;
+                lock (_parallelSync)
+                {
+                    session.IsClosing = true;
+                    parallelCompletion = Task.WhenAll(session.ParallelQueries);
+                }
+
                 try
                 {
-                    await session.DisposeBrowserAsync().ConfigureAwait(false);
-                    // Keep the session visible if closing either connection fails.
-                    await session.Connection.DisposeAsync().ConfigureAwait(false);
-                    _sessions.TryRemove(profileId, out _);
+                    await parallelCompletion.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        await session.DisposeBrowserAsync().ConfigureAwait(false);
+                        // Keep the session visible if closing either connection fails.
+                        await session.Connection.DisposeAsync().ConfigureAwait(false);
+                        _sessions.TryRemove(profileId, out _);
+                    }
+                    finally { _browseGate.Release(); }
                 }
-                finally { _browseGate.Release(); }
+                finally
+                {
+                    lock (_parallelSync)
+                        session.IsClosing = false;
+                }
             }
         }
         finally
@@ -266,13 +283,13 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                 finally { _operationGate.Release(); }
             }
 
-            session.Browser ??= await OpenBrowserAsync(session.BrowseConnectionString, cancellationToken).ConfigureAwait(false);
+            session.Browser ??= await OpenAuxiliaryConnectionAsync(session.AuxiliaryConnectionString, cancellationToken).ConfigureAwait(false);
             return await read(session.Browser).ConfigureAwait(false);
         }
         finally { _browseGate.Release(); }
     }
 
-    private async Task<IFirebirdProviderConnection> OpenBrowserAsync(string connectionString, CancellationToken cancellationToken)
+    private async Task<IFirebirdProviderConnection> OpenAuxiliaryConnectionAsync(string connectionString, CancellationToken cancellationToken)
     {
         IFirebirdProviderConnection? connection = null;
         try
@@ -289,7 +306,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                 try { await connection.DisposeAsync().ConfigureAwait(false); }
                 catch (Exception cleanupError)
                 {
-                    throw new AggregateException("Could not open or clean up the browsing connection.",
+                    throw new AggregateException("Could not open or clean up the auxiliary Firebird connection.",
                         new InvalidOperationException(FirebirdConnectionTester.SanitizeMessage(openError.Message, password)),
                         new InvalidOperationException(FirebirdConnectionTester.SanitizeMessage(cleanupError.Message, password)));
                 }
@@ -307,27 +324,71 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         string sql,
         CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, object?>? parameters = null,
-        ConnectionSessionInfo? expectedSession = null)
+        ConnectionSessionInfo? expectedSession = null,
+        bool allowParallel = false)
     {
         if (profileId == Guid.Empty)
             throw new ArgumentException("A valid connection profile identifier is required.", nameof(profileId));
         if (string.IsNullOrWhiteSpace(sql))
             throw new ArgumentException("SQL text cannot be empty.", nameof(sql));
 
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (allowParallel)
+        {
+            if (!_operationGate.Wait(0, cancellationToken))
+                return await ExecuteOnAuxiliaryConnectionAsync(profileId, sql, parameters, expectedSession, cancellationToken)
+                    .ConfigureAwait(false);
+        }
+        else
+        {
+            await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(profileId, out var session))
-                throw new InvalidOperationException("Connect to this database before executing SQL.");
-            if (expectedSession is not null && session.Info != expectedSession)
-                throw new InvalidOperationException("The Firebird session changed after this statement was submitted.");
-
+            var session = GetSqlSession(profileId, expectedSession);
             return await session.Connection.ExecuteSqlAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _operationGate.Release();
+        }
+    }
+
+    private ActiveSession GetSqlSession(Guid profileId, ConnectionSessionInfo? expectedSession)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_sessions.TryGetValue(profileId, out var session) || session.IsClosing)
+            throw new InvalidOperationException("Connect to this database before executing SQL.");
+        if (expectedSession is not null && session.Info != expectedSession)
+            throw new InvalidOperationException("The Firebird session changed after this statement was submitted.");
+        return session;
+    }
+
+    private async Task<SqlExecutionResult> ExecuteOnAuxiliaryConnectionAsync(Guid profileId, string sql,
+        IReadOnlyDictionary<string, object?>? parameters, ConnectionSessionInfo? expectedSession,
+        CancellationToken cancellationToken)
+    {
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ActiveSession session;
+        lock (_parallelSync)
+        {
+            session = GetSqlSession(profileId, expectedSession);
+            session.ParallelQueries.Add(completed.Task);
+        }
+
+        try
+        {
+            await using var connection = await OpenAuxiliaryConnectionAsync(session.AuxiliaryConnectionString, cancellationToken)
+                .ConfigureAwait(false);
+            return await connection.ExecuteSqlAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_parallelSync)
+            {
+                session.ParallelQueries.Remove(completed.Task);
+                completed.SetResult();
+            }
         }
     }
 
@@ -339,10 +400,15 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             await _browseGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (_disposed)
-                    return;
-
-                _disposed = true;
+                Task parallelCompletion;
+                lock (_parallelSync)
+                {
+                    if (_disposed)
+                        return;
+                    _disposed = true;
+                    parallelCompletion = Task.WhenAll(_sessions.Values.SelectMany(session => session.ParallelQueries));
+                }
+                await parallelCompletion.ConfigureAwait(false);
                 List<Exception>? errors = null;
                 foreach (var pair in _sessions.ToArray())
                 {
@@ -377,7 +443,9 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
     {
         public IFirebirdProviderConnection Connection { get; } = connection;
         public ConnectionSessionInfo Info { get; } = info;
-        public string BrowseConnectionString { get; } = browseConnectionString;
+        public string AuxiliaryConnectionString { get; } = browseConnectionString;
+        public HashSet<Task> ParallelQueries { get; } = [];
+        public bool IsClosing { get; set; }
         public IFirebirdProviderConnection? Browser { get; set; }
 
         public async ValueTask DisposeBrowserAsync()

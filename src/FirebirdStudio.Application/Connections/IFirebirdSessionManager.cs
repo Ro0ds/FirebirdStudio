@@ -83,5 +83,6 @@ public interface IFirebirdSessionManager
         string sql,
         CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, object?>? parameters = null,
-        ConnectionSessionInfo? expectedSession = null);
+        ConnectionSessionInfo? expectedSession = null,
+        bool allowParallel = false);
 }

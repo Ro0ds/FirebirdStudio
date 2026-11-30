@@ -358,10 +358,16 @@
   <data name="RowsReturnedInTime" xml:space="preserve"><value>{0} row(s) returned in {1:N0} ms</value></data>
   <data name="RowsShown" xml:space="preserve"><value>{0:N0} rows shown</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Run connection diagnostics</value></data>
-  <data name="QueryExecutionProgress" xml:space="preserve"><value>{0} · started at {1:T} · {2}</value></data>
-  <data name="ClearQueuedQueries" xml:space="preserve"><value>Clear queued queries</value></data>
-  <data name="QueuedQueriesCleared" xml:space="preserve"><value>Queued queries removed.</value></data>
-  <data name="QueuedQueriesCount" xml:space="preserve"><value>SQL queue · {0:N0}</value></data>
+  <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · started at {2:T} · {3}</value></data>
+  <data name="SqlQueue" xml:space="preserve"><value>SQL queues</value></data>
+  <data name="QueryQueueSummary" xml:space="preserve"><value>SQL · Active {0:N0} · Pending {1:N0}</value></data>
+  <data name="StopAllQueues" xml:space="preserve"><value>Stop all queues</value></data>
+  <data name="StopTabQueue" xml:space="preserve"><value>Stop tab queue</value></data>
+  <data name="EmptyQueryQueue" xml:space="preserve"><value>No active or pending queries.</value></data>
+  <data name="QueueRunning" xml:space="preserve"><value>Running</value></data>
+  <data name="QueuePending" xml:space="preserve"><value>Pending</value></data>
+  <data name="QueueCancelling" xml:space="preserve"><value>Cancelling</value></data>
+  <data name="ConfirmCloseEditorWithQueries" xml:space="preserve"><value>Closing '{0}' cancels its active query, clears its queue, and deletes its saved contents. Close the editor?</value></data>
   <data name="QueuedQueryConnectionClosed" xml:space="preserve"><value>A queued query was skipped because its session on '{0}' is closing or has changed.</value></data>
   <data name="RunningQuery" xml:space="preserve"><value>Running query…</value></data>
   <data name="Save" xml:space="preserve"><value>Save</value></data>
