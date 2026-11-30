@@ -68,8 +68,6 @@
       <TextBlock x:Name="ResultsHint" Classes="secondary" Text="{loc:StudioText QueryResultsHint}"
                  HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                  TextWrapping="Wrap" Margin="10" />
-      <ProgressBar x:Name="ResultsProgress" Width="100" Height="4" IsIndeterminate="True" IsVisible="False"
-                   HorizontalAlignment="Center" VerticalAlignment="Center" />
     </Grid>
   </Grid>
 </UserControl>

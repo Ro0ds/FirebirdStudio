@@ -82,5 +82,6 @@ public interface IFirebirdSessionManager
         Guid profileId,
         string sql,
         CancellationToken cancellationToken = default,
-        IReadOnlyDictionary<string, object?>? parameters = null);
+        IReadOnlyDictionary<string, object?>? parameters = null,
+        ConnectionSessionInfo? expectedSession = null);
 }

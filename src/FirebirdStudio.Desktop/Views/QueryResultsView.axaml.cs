@@ -87,7 +87,6 @@ public sealed partial class QueryResultsView : UserControl
         ResultsElapsed.IsVisible = elapsed.HasValue;
         PartialResults.IsVisible = isPartial;
         ResultsHint.IsVisible = status == Status.Ready;
-        ResultsProgress.IsVisible = status == Status.Running;
         var hasRows = showGrid && QueryResultsGrid.ItemCount > 0;
         FirstResultRowButton.IsEnabled = hasRows;
         LastResultRowButton.IsEnabled = hasRows;

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using FirebirdSql.Data.FirebirdClient;
 using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Core.Connections;
 using FirebirdStudio.Core.Database;
@@ -7,12 +8,12 @@ using FirebirdStudio.Infrastructure.Connections.Provider;
 namespace FirebirdStudio.Infrastructure.Connections;
 
 /// <summary>
-/// Owns one open provider connection per saved profile. Lifecycle operations are serialized
-/// to prevent duplicate opens and races with disconnect/disposal.
+/// Owns primary sessions and opens separate browsing connections when the primary connection is busy.
 /// </summary>
 public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisposable
 {
     private readonly SemaphoreSlim _operationGate = new(1, 1);
+    private readonly SemaphoreSlim _browseGate = new(1, 1);
     private readonly ConcurrentDictionary<Guid, ActiveSession> _sessions = new();
     private readonly IFirebirdProviderConnectionFactory _connectionFactory;
     private bool _disposed;
@@ -67,7 +68,8 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                     connection.ServerVersion,
                     DateTimeOffset.UtcNow);
 
-                if (!_sessions.TryAdd(profile.Id, new ActiveSession(connection, info)))
+                var browseConnectionString = FirebirdConnectionStringFactory.Build(profile, password, poolingOverride: false);
+                if (!_sessions.TryAdd(profile.Id, new ActiveSession(connection, info, browseConnectionString)))
                     throw new InvalidOperationException("A session for this connection profile was opened concurrently.");
 
                 // Ownership transfers to the active-session dictionary after a successful add.
@@ -132,10 +134,15 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_sessions.TryGetValue(profileId, out var session))
             {
-                // Keep the session visible if disposal fails so callers are not told it is closed
-                // while the provider connection may still own native resources.
-                await session.Connection.DisposeAsync().ConfigureAwait(false);
-                _sessions.TryRemove(profileId, out _);
+                await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await session.DisposeBrowserAsync().ConfigureAwait(false);
+                    // Keep the session visible if closing either connection fails.
+                    await session.Connection.DisposeAsync().ConfigureAwait(false);
+                    _sessions.TryRemove(profileId, out _);
+                }
+                finally { _browseGate.Release(); }
             }
         }
         finally
@@ -157,19 +164,9 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         if (profileId == Guid.Empty)
             throw new ArgumentException("A valid connection profile identifier is required.", nameof(profileId));
 
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(profileId, out var session))
-                throw new InvalidOperationException("Connect to this database before loading its metadata.");
-
-            return await session.Connection.ReadMetadataAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _operationGate.Release();
-        }
+        return await BrowseAsync(profileId, "Connect to this database before loading its metadata.",
+            connection => connection.ReadMetadataAsync(cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataPageAsync(
@@ -188,20 +185,9 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         if (pageSize is < 1 or > 500)
             throw new ArgumentOutOfRangeException(nameof(pageSize), "Page size must be between 1 and 500.");
 
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(profileId, out var session))
-                throw new InvalidOperationException("Connect to this database before loading its metadata.");
-
-            return await session.Connection.ReadMetadataPageAsync(
-                category, offset, pageSize, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _operationGate.Release();
-        }
+        return await BrowseAsync(profileId, "Connect to this database before loading its metadata.",
+            connection => connection.ReadMetadataPageAsync(category, offset, pageSize, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<DatabaseMetadataObject>> SearchMetadataAsync(
@@ -215,19 +201,9 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         if (string.IsNullOrWhiteSpace(searchTerm))
             throw new ArgumentException("A metadata search term is required.", nameof(searchTerm));
 
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(profileId, out var session))
-                throw new InvalidOperationException("Connect to this database before searching its metadata.");
-
-            return await session.Connection.SearchMetadataAsync(searchTerm.Trim(), kindFilter, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _operationGate.Release();
-        }
+        return await BrowseAsync(profileId, "Connect to this database before searching its metadata.",
+            connection => connection.SearchMetadataAsync(searchTerm.Trim(), kindFilter, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataObjectDetailsAsync(
@@ -236,45 +212,27 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         if (profileId == Guid.Empty) throw new ArgumentException("A valid connection profile identifier is required.", nameof(profileId));
         if (string.IsNullOrWhiteSpace(kind)) throw new ArgumentException("An object kind is required.", nameof(kind));
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("An object name is required.", nameof(name));
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(profileId, out var session))
-                throw new InvalidOperationException("Connect to this database before loading object details.");
-            return await session.Connection.ReadMetadataObjectDetailsAsync(kind, name, cancellationToken).ConfigureAwait(false);
-        }
-        finally { _operationGate.Release(); }
+        return await BrowseAsync(profileId, "Connect to this database before loading object details.",
+            connection => connection.ReadMetadataObjectDetailsAsync(kind, name, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<DatabaseMetadataObject>> GetSqlCompletionMetadataAsync(
         Guid profileId, CancellationToken cancellationToken = default)
     {
         if (profileId == Guid.Empty) throw new ArgumentException("A valid connection profile identifier is required.", nameof(profileId));
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(profileId, out var session))
-                throw new InvalidOperationException("Connect to this database before loading SQL completion metadata.");
-            return await session.Connection.ReadSqlCompletionMetadataAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally { _operationGate.Release(); }
+        return await BrowseAsync(profileId, "Connect to this database before loading SQL completion metadata.",
+            connection => connection.ReadSqlCompletionMetadataAsync(cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<DatabaseMetadataObject>> GetSqlCompletionDomainsAsync(
         Guid profileId, CancellationToken cancellationToken = default)
     {
         if (profileId == Guid.Empty) throw new ArgumentException("A valid connection profile identifier is required.", nameof(profileId));
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(profileId, out var session))
-                throw new InvalidOperationException("Connect to this database before loading SQL domain suggestions.");
-            return await session.Connection.ReadSqlCompletionDomainsAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally { _operationGate.Release(); }
+        return await BrowseAsync(profileId, "Connect to this database before loading SQL domain suggestions.",
+            connection => connection.ReadSqlCompletionDomainsAsync(cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<DatabaseTableDataPage> GetTableDataPageAsync(
@@ -286,23 +244,70 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         if (string.IsNullOrWhiteSpace(tableName)) throw new ArgumentException("A table name is required.", nameof(tableName));
         if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
         if (pageSize is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(pageSize));
-        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await BrowseAsync(profileId, "Connect to this database before reading table data.",
+            connection => connection.ReadTableDataPageAsync(tableName, offset, pageSize, cursorValues, previous, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<T> BrowseAsync<T>(Guid profileId, string offlineMessage,
+        Func<IFirebirdProviderConnection, Task<T>> read, CancellationToken cancellationToken)
+    {
+        await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_sessions.TryGetValue(profileId, out var session))
-                throw new InvalidOperationException("Connect to this database before reading table data.");
-            return await session.Connection.ReadTableDataPageAsync(
-                tableName, offset, pageSize, cursorValues, previous, cancellationToken).ConfigureAwait(false);
+                throw new InvalidOperationException(offlineMessage);
+
+            // This attempt must not wait. Disconnect and disposal hold the primary gate before taking the browse gate.
+            if (_operationGate.Wait(0, cancellationToken))
+            {
+                try { return await read(session.Connection).ConfigureAwait(false); }
+                finally { _operationGate.Release(); }
+            }
+
+            session.Browser ??= await OpenBrowserAsync(session.BrowseConnectionString, cancellationToken).ConfigureAwait(false);
+            return await read(session.Browser).ConfigureAwait(false);
         }
-        finally { _operationGate.Release(); }
+        finally { _browseGate.Release(); }
+    }
+
+    private async Task<IFirebirdProviderConnection> OpenBrowserAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        IFirebirdProviderConnection? connection = null;
+        try
+        {
+            connection = _connectionFactory.Create(connectionString);
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+        catch (Exception openError)
+        {
+            var password = new FbConnectionStringBuilder(connectionString).Password;
+            if (connection is not null)
+            {
+                try { await connection.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception cleanupError)
+                {
+                    throw new AggregateException("Could not open or clean up the browsing connection.",
+                        new InvalidOperationException(FirebirdConnectionTester.SanitizeMessage(openError.Message, password)),
+                        new InvalidOperationException(FirebirdConnectionTester.SanitizeMessage(cleanupError.Message, password)));
+                }
+            }
+
+            if (openError is OperationCanceledException)
+                throw;
+
+            throw new InvalidOperationException(FirebirdConnectionTester.SanitizeMessage(openError.Message, password));
+        }
     }
 
     public async Task<SqlExecutionResult> ExecuteSqlAsync(
         Guid profileId,
         string sql,
         CancellationToken cancellationToken = default,
-        IReadOnlyDictionary<string, object?>? parameters = null)
+        IReadOnlyDictionary<string, object?>? parameters = null,
+        ConnectionSessionInfo? expectedSession = null)
     {
         if (profileId == Guid.Empty)
             throw new ArgumentException("A valid connection profile identifier is required.", nameof(profileId));
@@ -315,6 +320,8 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_sessions.TryGetValue(profileId, out var session))
                 throw new InvalidOperationException("Connect to this database before executing SQL.");
+            if (expectedSession is not null && session.Info != expectedSession)
+                throw new InvalidOperationException("The Firebird session changed after this statement was submitted.");
 
             return await session.Connection.ExecuteSqlAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         }
@@ -329,28 +336,36 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         await _operationGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_disposed)
-                return;
-
-            _disposed = true;
-            List<Exception>? errors = null;
-            foreach (var pair in _sessions.ToArray())
+            await _browseGate.WaitAsync().ConfigureAwait(false);
+            try
             {
-                if (!_sessions.TryRemove(pair.Key, out var session))
-                    continue;
+                if (_disposed)
+                    return;
 
-                try
+                _disposed = true;
+                List<Exception>? errors = null;
+                foreach (var pair in _sessions.ToArray())
                 {
-                    await session.Connection.DisposeAsync().ConfigureAwait(false);
+                    if (!_sessions.TryRemove(pair.Key, out var session))
+                        continue;
+
+                    try { await session.DisposeBrowserAsync().ConfigureAwait(false); }
+                    catch (Exception exception) { (errors ??= []).Add(exception); }
+
+                    try
+                    {
+                        await session.Connection.DisposeAsync().ConfigureAwait(false);
+                    }
+                    catch (Exception exception)
+                    {
+                        (errors ??= []).Add(exception);
+                    }
                 }
-                catch (Exception exception)
-                {
-                    (errors ??= []).Add(exception);
-                }
+
+                if (errors is { Count: > 0 })
+                    throw new AggregateException("One or more Firebird sessions could not be disposed cleanly.", errors);
             }
-
-            if (errors is { Count: > 0 })
-                throw new AggregateException("One or more Firebird sessions could not be disposed cleanly.", errors);
+            finally { _browseGate.Release(); }
         }
         finally
         {
@@ -358,7 +373,20 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         }
     }
 
-    private sealed record ActiveSession(
-        IFirebirdProviderConnection Connection,
-        ConnectionSessionInfo Info);
+    private sealed class ActiveSession(IFirebirdProviderConnection connection, ConnectionSessionInfo info, string browseConnectionString)
+    {
+        public IFirebirdProviderConnection Connection { get; } = connection;
+        public ConnectionSessionInfo Info { get; } = info;
+        public string BrowseConnectionString { get; } = browseConnectionString;
+        public IFirebirdProviderConnection? Browser { get; set; }
+
+        public async ValueTask DisposeBrowserAsync()
+        {
+            if (Browser is { } browser)
+            {
+                await browser.DisposeAsync().ConfigureAwait(false);
+                Browser = null;
+            }
+        }
+    }
 }

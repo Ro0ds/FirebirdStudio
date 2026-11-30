@@ -177,6 +177,15 @@ public sealed class FirebirdTcpIntegrationTests
                 await Task.Delay(50, observationTimeout.Token);
             }
 
+            using var browseTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            browseTimeout.CancelAfter(TimeSpan.FromSeconds(5));
+            var details = await sessions.GetMetadataObjectDetailsAsync(profileId, "Tables", "STUDIO_IT", browseTimeout.Token);
+            Assert.Contains(details, item => item.Kind == "Column" && item.Name == "LABEL");
+            var data = await sessions.GetTableDataPageAsync(profileId, "STUDIO_IT", 0, 10,
+                cancellationToken: browseTimeout.Token);
+            Assert.Contains("ação", Assert.Single(data.Rows));
+            Assert.False(query.IsCompleted, "The primary query must remain active while browsing completes.");
+
             await queryCancellation.CancelAsync();
             var exception = await Record.ExceptionAsync(() => query.WaitAsync(TimeSpan.FromSeconds(15), ct));
             Assert.True(exception is OperationCanceledException ||

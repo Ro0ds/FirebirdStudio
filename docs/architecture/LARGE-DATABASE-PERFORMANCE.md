@@ -29,6 +29,8 @@ Repeat the same steps at least once in the same process to distinguish the first
 
 For a slow query with a single result, such as a count on a large table, check that the footer shows the query's start time and updates its elapsed time while you switch between **Results** and **Messages**. Capture the **SQL results** entry after it finishes. Repeat once using **Cancel Query** to check that the interface remains usable while cancellation completes.
 
+While a slow read is active, open a table inspector and check whether its fields and first page appear. Submit another statement and verify that the footer counts it as pending, then that it runs after the first statement. The moving segment in the footer shows activity.
+
 ## Read the measurements
 
 - **Data wait** is the app-side time awaiting the session operation, including queuing, the provider, network, and receipt of the data. **UI and other work** is the remainder, including applying items and yielding to the dispatcher after the update.

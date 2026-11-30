@@ -2,7 +2,9 @@
 
 ## Current behavior
 
-- SQL is executed only on the currently selected, active connection.
+- Execute captures the SQL, its parameters, and the active connection session. Requests submitted during execution enter a FIFO queue. The footer shows the number of pending requests.
+- The Results tab displays the latest execution. Completed executions retain their individual status and duration in Messages and query history. Use **Query → Clear queued queries** to withdraw pending requests.
+- Catalog and table inspection use a separate Firebird attachment when the primary connection is busy. Firebird transaction locks and server load can still affect these reads.
 - Each execution submits one statement through the Firebird ADO.NET provider. Multi-statement scripts are not supported yet.
 - A provider transaction is opened for the statement. The transaction is committed after successful execution; rollback is attempted when execution fails or is cancelled.
 - The first result set is displayed in a read-only TableView. At most 500 rows and approximately 2 million characters are materialized; one additional row is read only to determine whether the result was truncated.
