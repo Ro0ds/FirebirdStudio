@@ -301,6 +301,13 @@
   <data name="PartialPreviewHelp" xml:space="preserve"><value>A consulta ultrapassou o limite de linhas ou dados desta prévia.</value></data>
   <data name="PasswordRemoved" xml:space="preserve"><value>Conectado. A senha anterior foi removida do cofre de credenciais do sistema.</value></data>
   <data name="PasswordSaved" xml:space="preserve"><value>Conectado. Senha salva no cofre de credenciais do sistema.</value></data>
+  <data name="Performance" xml:space="preserve"><value>Desempenho</value></data>
+  <data name="PerformanceInitialMetadata" xml:space="preserve"><value>Carga inicial do catálogo · {0:N0} categorias · {1:N0} ms nas contagens</value></data>
+  <data name="PerformanceMetadataPage" xml:space="preserve"><value>Página do catálogo · {0} · deslocamento {1:N0} · {2:N0} objetos</value></data>
+  <data name="PerformanceMetadataSearch" xml:space="preserve"><value>Busca no catálogo · {0} · {1:N0} resultados</value></data>
+  <data name="PerformanceSample" xml:space="preserve"><value>{0}&#10;Total {1:N0} ms · Espera pelos dados {2:N0} ms · Interface e outras etapas {3:N0} ms&#10;Memória residente {4:N1} → {5:N1} MiB · pico amostrado {6:N1} MiB&#10;Maior atraso estimado da interface {7:N0} ms</value></data>
+  <data name="PerformanceSqlResults" xml:space="preserve"><value>Resultados SQL · {0:N0} linhas × {1:N0} colunas</value></data>
+  <data name="PerformanceTableDataPage" xml:space="preserve"><value>Página de dados · deslocamento {0:N0} · {1:N0} linhas × {2:N0} colunas</value></data>
   <data name="PickFirebirdDatabase" xml:space="preserve"><value>Selecionar um banco Firebird</value></data>
   <data name="Position" xml:space="preserve"><value>Posição</value></data>
   <data name="PreparingCategories" xml:space="preserve"><value>Preparando as categorias de objetos de '{0}'…</value></data>

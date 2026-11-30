@@ -1251,6 +1251,7 @@ public sealed partial class MainWindow : Window
         if (SelectedConnection?.Id != profile.Id)
             return;
 
+        using var measurement = PerformanceMeasurement.Start();
         CancelMetadataLoading();
         var metadataCancellation = new CancellationTokenSource();
         _metadataLoadingCancellation = metadataCancellation;
@@ -1263,9 +1264,12 @@ public sealed partial class MainWindow : Window
         {
             // Keep provider work off the UI thread as some provider operations may perform
             // synchronous work before their asynchronous I/O completes.
+            measurement?.StartDataRead();
             var categories = await Task.Run(
                 () => _sessionManager.GetMetadataAsync(profile.Id, metadataCancellation.Token),
                 metadataCancellation.Token);
+            measurement?.FinishDataRead();
+            var countElapsed = measurement?.DataElapsed;
             if (metadataCancellation.IsCancellationRequested || loadGeneration != _metadataLoadGeneration ||
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
                 return;
@@ -1299,7 +1303,8 @@ public sealed partial class MainWindow : Window
                 var categoryName = orderedCategories[index].Name;
                 _statusText.Text = T("LoadingCategoryInBackground", MetadataCategoryName(categoryName), index + 1, orderedCategories.Length);
                 await LoadMetadataPageAsync(categoryName, 0, updateStatus: false,
-                    cancellationToken: metadataCancellation.Token, loadGeneration: loadGeneration);
+                    cancellationToken: metadataCancellation.Token, loadGeneration: loadGeneration,
+                    initialMeasurement: measurement);
                 if (loadGeneration != _metadataLoadGeneration)
                     return;
                 if (!_metadataNextOffsets.ContainsKey(categoryName))
@@ -1314,6 +1319,9 @@ public sealed partial class MainWindow : Window
                 failedCategories.Count == 0
                     ? T("InitialMetadataLoaded", orderedCategories.Length, MetadataPageSize)
                     : T("InitialMetadataFailed", string.Join(", ", failedCategories)));
+            if (measurement is not null && countElapsed is { } countTime && failedCategories.Count == 0)
+                await ReportPerformanceAsync(measurement,
+                    T("PerformanceInitialMetadata", orderedCategories.Length, countTime.TotalMilliseconds));
             Dispatcher.UIThread.Post(TryLoadMoreMetadataWhenVisible);
         }
         catch (OperationCanceledException) when (
@@ -1400,11 +1408,14 @@ public sealed partial class MainWindow : Window
         {
             if (debounce)
                 await Task.Delay(300, cancellation.Token);
+            using var measurement = PerformanceMeasurement.Start();
             _metadataEmptyText.Text = T("SearchingObjects");
             _statusText.Text = T("SearchingObjectsFor", searchTerm);
+            measurement?.StartDataRead();
             var results = await Task.Run(
                 () => _sessionManager.SearchMetadataAsync(profile.Id, searchTerm, cancellation.Token, kindFilter),
                 cancellation.Token);
+            measurement?.FinishDataRead();
             if (cancellation.IsCancellationRequested ||
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id ||
                 !string.Equals(_metadataSearchBox.Text?.Trim(), searchTerm, StringComparison.Ordinal) ||
@@ -1435,6 +1446,9 @@ public sealed partial class MainWindow : Window
             _statusText.Text = results.Count == 0
                 ? T("NoObjectsMatchingTerm", filterDescription, searchTerm)
                 : T("ObjectsMatchingTerm", results.Count, filterDescription, searchTerm);
+            if (measurement is not null)
+                await ReportPerformanceAsync(measurement,
+                    T("PerformanceMetadataSearch", kindFilter is null ? T("AllObjectTypes") : MetadataCategoryName(kindFilter), results.Count));
         }
         catch (OperationCanceledException)
         {
@@ -1620,7 +1634,8 @@ public sealed partial class MainWindow : Window
         int offset,
         bool updateStatus = true,
         CancellationToken cancellationToken = default,
-        int? loadGeneration = null)
+        int? loadGeneration = null,
+        PerformanceMeasurement? initialMeasurement = null)
     {
         if (!cancellationToken.CanBeCanceled && _metadataLoadingCancellation is not null)
             cancellationToken = _metadataLoadingCancellation.Token;
@@ -1643,6 +1658,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        using var pageMeasurement = updateStatus ? PerformanceMeasurement.Start() : null;
+        var measurement = initialMeasurement ?? pageMeasurement;
         if (updateStatus)
             _statusText.Text = offset == 0
                 ? T("LoadingCategory", categoryName)
@@ -1652,10 +1669,12 @@ public sealed partial class MainWindow : Window
             // Some Firebird provider operations can still perform synchronous work internally.
             // Keep the entire catalog fetch off the UI thread so large catalogs never freeze
             // the window while each 200-object page is being read.
+            measurement?.StartDataRead();
             var page = await Task.Run(
                 () => _sessionManager.GetMetadataPageAsync(
                     profile.Id, categoryName, offset, MetadataPageSize, pageToken),
                 pageToken);
+            measurement?.FinishDataRead();
             pageToken.ThrowIfCancellationRequested();
             if (generation != _metadataLoadGeneration ||
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
@@ -1713,6 +1732,9 @@ public sealed partial class MainWindow : Window
                 _statusText.Text = hasMore
                     ? T("MoreObjectsLoaded", displayed, categoryName.ToLowerInvariant())
                     : T("AllObjectsLoaded", nextOffset, categoryName.ToLowerInvariant());
+            if (pageMeasurement is not null)
+                await ReportPerformanceAsync(pageMeasurement,
+                    T("PerformanceMetadataPage", MetadataCategoryName(categoryName), offset, displayed));
 
             // If the current page fits in the visible tree area, continue filling it automatically.
             Dispatcher.UIThread.Post(TryLoadMoreMetadataWhenVisible);
@@ -1986,6 +2008,7 @@ public sealed partial class MainWindow : Window
         }
 
         var executionSql = FirebirdSqlParameterParser.NormalizePlaceholders(sql);
+        using var measurement = PerformanceMeasurement.Start();
         var cancellation = new CancellationTokenSource();
         _queryExecutionCancellation = cancellation;
         _isQueryExecuting = true;
@@ -1997,8 +2020,10 @@ public sealed partial class MainWindow : Window
         var outcome = string.Empty;
         try
         {
+            measurement?.StartDataRead();
             var result = await _sessionManager.ExecuteSqlAsync(
                 profile.Id, executionSql, cancellation.Token, parameterValues);
+            measurement?.FinishDataRead();
             succeeded = true;
             if (SqlCompletionCatalog.MayChangeSchema(sql))
             {
@@ -2016,6 +2041,13 @@ public sealed partial class MainWindow : Window
             if (ReferenceEquals(_resultsMessagesTabs.SelectedItem, _messagesTab))
                 _resultsMessagesTabs.SelectedItem = _resultsTab;
             ShowFooterNotification(T("QuerySucceeded"), "success");
+            if (measurement is not null && result.Columns.Count > 0)
+            {
+                var workload = T("PerformanceSqlResults", result.Rows.Count, result.Columns.Count);
+                if (result.HasMoreRows)
+                    workload += $" · {T("PartialPreview")}";
+                await ReportPerformanceAsync(measurement, workload);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -3165,13 +3197,16 @@ public sealed partial class MainWindow : Window
         ConnectionProfile profile, string tableName, int offset,
         IReadOnlyList<object?>? cursorValues, bool previous)
     {
+        using var measurement = PerformanceMeasurement.Start();
         _previousTableDataPageButton.IsEnabled = false;
         _nextTableDataPageButton.IsEnabled = false;
         _tableDataPageStatus.Text = T("LoadingRows", offset + 1, offset + TableDataPageSize);
         try
         {
+            measurement?.StartDataRead();
             var page = await _sessionManager.GetTableDataPageAsync(
                 profile.Id, tableName, offset, TableDataPageSize, cursorValues, previous);
+            measurement?.FinishDataRead();
             if (!string.Equals(_currentTableDetailsName, tableName, StringComparison.Ordinal) ||
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
                 return;
@@ -3189,6 +3224,9 @@ public sealed partial class MainWindow : Window
                     (page.HasStableOrder ? T("PrimaryKeySeek") : T("OffsetPaging")) +
                     (page.HasNext ? T("MoreRowsAvailable") : T("EndOfRows"));
             _statusText.Text = T("RowsLoaded", page.Rows.Count, tableName, offset);
+            if (measurement is not null)
+                await ReportPerformanceAsync(measurement,
+                    T("PerformanceTableDataPage", offset, page.Rows.Count, page.Columns.Count));
         }
         catch (Exception exception)
         {
@@ -3370,6 +3408,12 @@ public sealed partial class MainWindow : Window
         _messages.Insert(0, new StudioMessageEntry(DateTimeOffset.Now, severity, context, details));
         while (_messages.Count > 500)
             _messages.RemoveAt(_messages.Count - 1);
+    }
+
+    private async Task ReportPerformanceAsync(PerformanceMeasurement measurement, string workload)
+    {
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        AddMessage("Information", T("Performance"), measurement.Complete(workload));
     }
 
     private void ShowFooterNotification(string message, string severity)

@@ -300,6 +300,13 @@
   <data name="PartialPreviewHelp" xml:space="preserve"><value>The query exceeded the row or data limits for this preview.</value></data>
   <data name="PasswordRemoved" xml:space="preserve"><value>Connected. Previously saved password removed from the operating system credential store.</value></data>
   <data name="PasswordSaved" xml:space="preserve"><value>Connected. Password saved in the operating system credential store.</value></data>
+  <data name="Performance" xml:space="preserve"><value>Performance</value></data>
+  <data name="PerformanceInitialMetadata" xml:space="preserve"><value>Initial catalog load · {0:N0} categories · {1:N0} ms for totals</value></data>
+  <data name="PerformanceMetadataPage" xml:space="preserve"><value>Catalog page · {0} · offset {1:N0} · {2:N0} objects</value></data>
+  <data name="PerformanceMetadataSearch" xml:space="preserve"><value>Catalog search · {0} · {1:N0} matches</value></data>
+  <data name="PerformanceSample" xml:space="preserve"><value>{0}&#10;Total {1:N0} ms · Data wait {2:N0} ms · UI and other work {3:N0} ms&#10;Resident memory {4:N1} → {5:N1} MiB · sampled peak {6:N1} MiB&#10;Estimated peak dispatcher delay {7:N0} ms</value></data>
+  <data name="PerformanceSqlResults" xml:space="preserve"><value>SQL results · {0:N0} rows × {1:N0} columns</value></data>
+  <data name="PerformanceTableDataPage" xml:space="preserve"><value>Table data page · offset {0:N0} · {1:N0} rows × {2:N0} columns</value></data>
   <data name="PickFirebirdDatabase" xml:space="preserve"><value>Select a Firebird database</value></data>
   <data name="Position" xml:space="preserve"><value>Position</value></data>
   <data name="PreparingCategories" xml:space="preserve"><value>Preparing database object categories for '{0}'...</value></data>
