@@ -45,3 +45,7 @@ jobs:
 
       - name: Verify repository structure
         run: python scripts/verify-structure.py
+
+  package-linux:
+    name: Linux x64
+    uses: ./.github/workflows/package-linux.yml

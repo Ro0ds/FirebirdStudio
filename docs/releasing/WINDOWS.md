@@ -50,15 +50,13 @@ When creating a GitHub Release, attach both ZIP packages, `release-manifest.json
 
 ## Automated GitHub publishing
 
-The repository includes a manually triggered GitHub Actions workflow at `.github/workflows/publish-windows-release.yml`.
+The manually triggered **Publish desktop release** workflow is defined in `.github/workflows/publish-windows-release.yml`.
 
 To publish:
 
 1. Prepare the next untagged SemVer version in the root `VERSION` file on a branch based on `development`. Merge that PR into `development` after validation.
 2. Merge the reviewed release PR from `development` into `main`. Follow the [development and release workflow](DEVELOPMENT.md).
-3. Open the repository's **Actions** tab and select **Publish Windows release**.
+3. Open the repository's **Actions** tab and select **Publish desktop release**.
 4. Select **Run workflow** on the `main` branch.
 
-The workflow checks that the selected ref is `refs/heads/main` before checking out the source. On that branch, it runs on a Windows GitHub-hosted runner, executes the existing packaging script (including the solution tests), and creates a GitHub Release with both ZIP packages, the manifest, and checksums. It requires an unused version tag and runs only on manual dispatch.
-
-This first automation covers **Windows x64 only**, matching the existing packaging script. Linux and macOS release packages are not produced by this workflow; those targets need their own packaging and validation before they can be published.
+The workflow checks the selected ref before checkout and requires an unused version tag. On `main`, a Linux runner builds the [portable Linux x64 archive](LINUX.md) and a Windows runner builds both Windows x64 ZIPs. The workflow creates a single GitHub Release after both builds succeed. It attaches all three packages, their SHA-256 checksums, and the updater manifest for the Windows ZIPs.
