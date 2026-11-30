@@ -8,6 +8,10 @@ bash scripts/publish-linux.sh
 
 The script runs the default test suite, publishes the application and its bundled updater, and writes `releases/FirebirdStudio-<version>-linux-x64-self-contained.tar.gz`. It reads the version from `VERSION`.
 
+## GitHub Actions
+
+For a PR targeting `development` or `main`, download the archive from the **linux-x64-package** artifact on the **Pull request validation** run. The manual **Publish desktop release** workflow attaches the same type of archive to the stable release and adds its SHA-256 to `checksums.txt`. Update a Linux installation by downloading and extracting the new archive.
+
 ## Test on Fedora
 
 The package includes the .NET runtime. The target needs a Linux x86-64 graphical desktop with X11 or XWayland and the native .NET and Avalonia dependencies. On Fedora, install any missing packages:

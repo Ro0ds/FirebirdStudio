@@ -45,7 +45,7 @@ SHA-256 verification detects corruption or a mismatch between the package and th
 
 ## Current limitations
 
-The updater is designed as a cross-platform .NET application, but automatic installation still requires a release package for the current platform and architecture. The existing publishing script currently generates Windows x64 packages only. Linux and macOS installation become available when matching packages are added to the release manifest and publishing workflow. Installations in protected locations may require the user to choose a writable installation directory; the updater deliberately does not request elevation.
+Automatic installation currently uses the Windows x64 ZIPs listed in the release manifest. To update a Linux x64 installation, download and extract the [portable Linux archive](LINUX.md). Installations in protected locations may require the user to choose a writable installation directory; the updater deliberately does not request elevation.
 
 The check uses the GitHub API endpoint:
 

@@ -1,0 +1,37 @@
+name: Linux x64 package
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build and package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build and package Linux x64
+        id: package
+        run: |
+          bash scripts/publish-linux.sh
+          version=$(tr -d '\r\n' < VERSION)
+          printf 'path=releases/FirebirdStudio-%s-linux-x64-self-contained.tar.gz\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64-package
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
