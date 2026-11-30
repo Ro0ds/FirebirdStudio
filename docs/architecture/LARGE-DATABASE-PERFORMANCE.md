@@ -27,6 +27,8 @@ Record the build or commit, OS, Firebird version, connection mode, and the categ
 
 Repeat the same steps at least once in the same process to distinguish the first attempt from a warmed-up run. Keep the first and repeated measurements with the test environment.
 
+For a slow query with a single result, such as a count on a large table, check that the footer shows the query's start time and updates its elapsed time while you switch between **Results** and **Messages**. Capture the **SQL results** entry after it finishes. Repeat once using **Cancel Query** to check that the interface remains usable while cancellation completes.
+
 ## Read the measurements
 
 - **Data wait** is the app-side time awaiting the session operation, including queuing, the provider, network, and receipt of the data. **UI and other work** is the remainder, including applying items and yielding to the dispatcher after the update.

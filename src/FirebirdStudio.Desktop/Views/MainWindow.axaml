@@ -456,7 +456,7 @@
 
     <Border Grid.Row="2" Padding="8,4" BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource StudioDividerBrush}">
-      <Grid MinHeight="16">
+      <Grid MinHeight="16" ColumnDefinitions="*,Auto">
         <Grid IsVisible="{Binding !#MessagesTab.IsSelected}">
           <TextBlock x:Name="WorkspaceStatusText" Classes="secondary" VerticalAlignment="Center"
                      IsVisible="{Binding !#FooterNotificationText.IsVisible}"
@@ -464,6 +464,9 @@
         </Grid>
         <TextBlock x:Name="FooterNotificationText" FontSize="{StaticResource StudioSecondaryFontSize}"
                    VerticalAlignment="Center" FontWeight="SemiBold" IsVisible="False"
+                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}" />
+        <TextBlock Grid.Column="1" x:Name="QueryExecutionStatusText" Classes="secondary information"
+                   Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="False"
                    TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}" />
       </Grid>
     </Border>

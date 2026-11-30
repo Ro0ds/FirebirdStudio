@@ -358,6 +358,7 @@
   <data name="RowsReturnedInTime" xml:space="preserve"><value>{0} row(s) returned in {1:N0} ms</value></data>
   <data name="RowsShown" xml:space="preserve"><value>{0:N0} rows shown</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Run connection diagnostics</value></data>
+  <data name="QueryExecutionProgress" xml:space="preserve"><value>{0} · started at {1:T} · {2}</value></data>
   <data name="RunningQuery" xml:space="preserve"><value>Running query…</value></data>
   <data name="Save" xml:space="preserve"><value>Save</value></data>
   <data name="SaveProfile" xml:space="preserve"><value>Save profile</value></data>
