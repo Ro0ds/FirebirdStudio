@@ -14,6 +14,9 @@ public sealed record DatabaseMetadataObject(
 
     public string? ParentKind { get; init; }
 
+    /// <summary>Full catalog count for a category, independently of its loaded children.</summary>
+    public long? TotalObjectCount { get; init; }
+
     /// <summary>
     /// Stores expansion state with the item rather than its virtualized TreeViewItem
     /// container, which may be recycled when additional metadata pages are loaded.

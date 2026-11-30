@@ -17,7 +17,7 @@ Firebird 2.5, 3.0, 4.0, and 5.0 are product compatibility targets. This does not
 
 The 0.2.0 candidate was smoke-tested on Windows x64 using Firebird 5.0.4 embedded and a disposable database. This establishes a baseline for the listed scenarios. [0.2.0 validation record](../releasing/0.2.0.md)
 
-The automated TCP/IP scenario passed using Windows x64 test servers on Firebird 2.5.9, 3.0.14, 4.0.7, and 5.0.4. The scenario creates and drops a disposable database. Its scope is recorded below. The Fedora/Podman run is pending.
+The automated TCP/IP scenario passed using Windows x64 test servers on Firebird 2.5.9, 3.0.14, 4.0.7, and 5.0.4. The maintainer also confirmed that the container runner completed on Fedora. The scenario creates and drops a disposable database. Its scope is recorded below.
 
 | Feature | FB 2.5 | FB 3 | FB 4 | FB 5 |
 |---|---|---|---|---|

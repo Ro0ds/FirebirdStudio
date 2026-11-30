@@ -67,7 +67,26 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute("CREATE EXCEPTION STUDIO_IT_FAILURE 'forced integration rollback'");
 
             var categories = await sessions.GetMetadataAsync(profile.Id, ct);
-            Assert.Contains(categories, item => item.Name == "Tables");
+            Assert.Equal(1L, Assert.Single(categories, item => item.Name == "Tables").TotalObjectCount);
+            Assert.Equal(0L, Assert.Single(categories, item => item.Name == "Views").TotalObjectCount);
+            var systemCategory = Assert.Single(categories, item => item.Name == DatabaseMetadataObject.SystemTablesKind);
+            Assert.True(systemCategory.TotalObjectCount > 1);
+            Assert.NotNull(systemCategory.Children);
+            Assert.Empty(systemCategory.Children);
+            var firstSystemPage = await sessions.GetMetadataPageAsync(profile.Id, systemCategory.Name, 0, 1, ct);
+            Assert.Single(firstSystemPage, item => item.Kind == DatabaseMetadataObject.SystemTablesKind);
+            Assert.Contains(firstSystemPage, item => item.Kind == "__LoadMore");
+
+            await Execute("CREATE VIEW STUDIO_IT_VIEW AS SELECT ID FROM STUDIO_IT");
+            categories = await sessions.GetMetadataAsync(profile.Id, ct);
+            Assert.Equal(1L, Assert.Single(categories, item => item.Name == "Views").TotalObjectCount);
+            foreach (var category in categories)
+            {
+                var completePage = await sessions.GetMetadataPageAsync(profile.Id, category.Name, 0, 200, ct);
+                Assert.DoesNotContain(completePage, item => item.Kind == "__LoadMore");
+                Assert.Equal((long)completePage.Count, category.TotalObjectCount);
+            }
+
             var tables = await sessions.GetMetadataPageAsync(profile.Id, "Tables", 0, 20, ct);
             Assert.Contains(tables, item => item.Name == "STUDIO_IT");
             var search = await sessions.SearchMetadataAsync(profile.Id, "studio_it", ct, "Tables");
