@@ -44,6 +44,8 @@ public sealed partial class MainWindow
     }
 
     private SqlEditorState _displayedSqlEditor = null!;
+    private readonly Grid _sqlResultsHost;
+    private readonly Grid _sqlMessagesHost;
     private IDisposable? _workspaceStatusBinding;
     private QueryQueueWindow? _queryQueueWindow;
     private (DateTimeOffset StartedAt, long Seconds, bool Cancelling, string? Title) _lastQueryProgress;
@@ -76,12 +78,22 @@ public sealed partial class MainWindow
             return;
 
         if (_displayedSqlEditor?.Output is { } previous)
+        {
             previous.ShowsMessages = ReferenceEquals(_resultsMessagesTabs.SelectedItem, _messagesTab);
+            previous.Results.IsVisible = false;
+            previous.Messages.IsVisible = false;
+        }
 
         _displayedSqlEditor = editor;
         var output = GetSqlOutput(editor);
-        _resultsTab.Content = output.Results;
-        _messagesTab.Content = output.Messages;
+        // Keep realized grids attached when moving between SQL editors.
+        if (!_sqlResultsHost.Children.Contains(output.Results))
+        {
+            _sqlResultsHost.Children.Add(output.Results);
+            _sqlMessagesHost.Children.Add(output.Messages);
+        }
+        output.Results.IsVisible = true;
+        output.Messages.IsVisible = true;
         _workspaceStatusBinding?.Dispose();
         _workspaceStatusBinding = this.FindControl<TextBlock>("WorkspaceStatusText")!
             .Bind(TextBlock.TextProperty, output.Messages.CurrentStatus.GetObservable(TextBlock.TextProperty));

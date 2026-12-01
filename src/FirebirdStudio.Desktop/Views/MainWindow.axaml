@@ -433,8 +433,12 @@
           <GridSplitter Grid.Row="1" Height="3" HorizontalAlignment="Stretch"
                         ResizeDirection="Rows" Margin="3,0,0,0" AutomationProperties.Name="{loc:StudioText ResizeOutput}" />
           <TabControl Grid.Row="2" x:Name="ResultsMessagesTabs">
-            <TabItem x:Name="ResultsTab" Header="{loc:StudioText Results}" />
-            <TabItem x:Name="MessagesTab" Header="{loc:StudioText Messages}" />
+            <TabItem x:Name="ResultsTab" Header="{loc:StudioText Results}">
+              <Grid x:Name="SqlResultsHost" />
+            </TabItem>
+            <TabItem x:Name="MessagesTab" Header="{loc:StudioText Messages}">
+              <Grid x:Name="SqlMessagesHost" />
+            </TabItem>
           </TabControl>
         </Grid>
         <GridSplitter Grid.Column="1" ResizeDirection="Columns" x:Name="HistorySplitter" />

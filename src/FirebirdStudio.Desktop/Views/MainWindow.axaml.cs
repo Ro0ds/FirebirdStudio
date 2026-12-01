@@ -257,6 +257,8 @@ public sealed partial class MainWindow : Window
         _resultsMessagesTabs = this.FindControl<TabControl>("ResultsMessagesTabs")!;
         _resultsTab = this.FindControl<TabItem>("ResultsTab")!;
         _messagesTab = this.FindControl<TabItem>("MessagesTab")!;
+        _sqlResultsHost = this.FindControl<Grid>("SqlResultsHost")!;
+        _sqlMessagesHost = this.FindControl<Grid>("SqlMessagesHost")!;
         ShowSqlOutput(_sqlEditors[0]);
         var toggleConnectionDisplayButton = this.FindControl<Button>("ToggleConnectionDisplayButton")!;
         toggleConnectionDisplayButton.Click += async (_, _) =>
@@ -2798,6 +2800,11 @@ public sealed partial class MainWindow : Window
         }
 
         ShowSqlOutput(GetActiveSqlEditorTab());
+        if (editor.Output is { } output)
+        {
+            _sqlResultsHost.Children.Remove(output.Results);
+            _sqlMessagesHost.Children.Remove(output.Messages);
+        }
         UpdateActionAvailability();
         await SaveSqlEditorRecoveryNowAsync(confirmation: null);
     }
