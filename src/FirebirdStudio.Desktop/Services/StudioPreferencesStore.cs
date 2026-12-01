@@ -15,6 +15,7 @@ internal sealed record StudioPreferences(
 
     public string InterfaceLanguage { get; init; } = StudioText.English;
     public bool DownloadAllEmbeddedEngines { get; init; }
+    public bool ShowConnectionDialogsOnDoubleClick { get; init; }
 
     [JsonIgnore]
     public Key ExecuteSqlKey => SqlExecutionShortcuts.Resolve(ExecuteSqlShortcut);

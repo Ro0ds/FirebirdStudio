@@ -110,6 +110,10 @@
   <data name="Dialect3" xml:space="preserve"><value>Dialeto 3</value></data>
   <data name="DisableGarbageCollection" xml:space="preserve"><value>Desativar a coleta de lixo nesta conexão</value></data>
   <data name="Disconnect" xml:space="preserve"><value>Desconectar</value></data>
+  <data name="ConfirmDisconnectConnection" xml:space="preserve"><value>Deseja desconectar de “{0}”?</value></data>
+  <data name="Connections" xml:space="preserve"><value>Conexões</value></data>
+  <data name="ShowConnectionDialogsOnDoubleClick" xml:space="preserve"><value>Sempre mostrar diálogos ao clicar duas vezes</value></data>
+  <data name="ShowConnectionDialogsOnDoubleClickHint" xml:space="preserve"><value>Solicita a senha ao conectar e pede confirmação ao desconectar. Com a opção desmarcada, a senha só é solicitada quando não há uma senha salva disponível.</value></data>
   <data name="DisconnectBeforeRemoving" xml:space="preserve"><value>Desconecte este perfil antes de removê-lo.</value></data>
   <data name="DisconnectFromDatabase" xml:space="preserve"><value>Desconectar do banco de dados</value></data>
   <data name="DisconnectSelected" xml:space="preserve"><value>Desconectar do banco selecionado</value></data>

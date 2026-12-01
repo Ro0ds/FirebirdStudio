@@ -28,6 +28,12 @@
           <Button x:Name="ResetShortcutButton" Content="{loc:StudioText RestoreDefault}" Classes="action" />
         </StackPanel>
       </TabItem>
+      <TabItem Header="{loc:StudioText Connections}">
+        <StackPanel Spacing="8" Margin="0,10">
+          <CheckBox x:Name="ShowConnectionDialogsBox" Content="{loc:StudioText ShowConnectionDialogsOnDoubleClick}" />
+          <TextBlock Text="{loc:StudioText ShowConnectionDialogsOnDoubleClickHint}" TextWrapping="Wrap" />
+        </StackPanel>
+      </TabItem>
       <TabItem Header="{loc:StudioText Appearance}" x:Name="AppearanceSettingsTab">
         <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="12" Margin="0,10,4,0">

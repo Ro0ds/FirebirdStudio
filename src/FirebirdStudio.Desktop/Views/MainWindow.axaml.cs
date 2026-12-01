@@ -926,11 +926,14 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task<bool> ConfirmDeleteConnectionAsync(ConnectionProfile profile)
+    private Task<bool> ConfirmDeleteConnectionAsync(ConnectionProfile profile) =>
+        ConfirmConnectionActionAsync(T("DeleteConnection"), T("ConfirmDeleteConnection", profile.Name), T("Delete"));
+
+    private Task<bool> ConfirmConnectionActionAsync(string title, string message, string action)
     {
         var confirmation = new Window
         {
-            Title = T("DeleteConnection"),
+            Title = title,
             Width = 420,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -947,7 +950,7 @@ public sealed partial class MainWindow : Window
             {
                 new TextBlock
                 {
-                    Text = T("ConfirmDeleteConnection", profile.Name),
+                    Text = message,
                     TextWrapping = TextWrapping.Wrap
                 },
                 new StackPanel
@@ -958,13 +961,13 @@ public sealed partial class MainWindow : Window
                     Children =
                     {
                         CreateDialogButton(T("Cancel"), () => CloseConfirmation(false)),
-                        CreateDialogButton(T("Delete"), () => CloseConfirmation(true))
+                        CreateDialogButton(action, () => CloseConfirmation(true))
                     }
                 }
             }
         };
 
-        return await confirmation.ShowDialog<bool>(this);
+        return confirmation.ShowDialog<bool>(this);
     }
 
     private static Button CreateDialogButton(string text, Action onClick)
@@ -997,8 +1000,18 @@ public sealed partial class MainWindow : Window
 
     private async void OnConnectionsDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (SelectedConnection is { } profile)
-            await ConnectProfileAsync(profile);
+        if (e.Source is not Visual source)
+            return;
+
+        var item = source as ListBoxItem ?? source.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
+        if (item?.DataContext is not ConnectionListItem row)
+            return;
+
+        e.Handled = true;
+        if (row.IsConnected)
+            await DisconnectProfileAsync(row.Profile, fromDoubleClick: true);
+        else
+            await ConnectProfileAsync(row.Profile, promptForPassword: _preferences.ShowConnectionDialogsOnDoubleClick);
     }
 
     private async void OnConnectionsKeyDown(object? sender, KeyEventArgs e)
@@ -1021,7 +1034,7 @@ public sealed partial class MainWindow : Window
             await ConnectProfileAsync(profile);
     }
 
-    private async Task ConnectProfileAsync(ConnectionProfile profile)
+    private async Task ConnectProfileAsync(ConnectionProfile profile, bool promptForPassword = true)
     {
         if (_sessionManager.GetActiveSessions().Any(session => session.ProfileId == profile.Id))
         {
@@ -1035,7 +1048,7 @@ public sealed partial class MainWindow : Window
         UpdateActionAvailability();
         try
         {
-            await OpenConnectionAsync(profile);
+            await OpenConnectionAsync(profile, promptForPassword);
         }
         finally
         {
@@ -1044,7 +1057,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task OpenConnectionAsync(ConnectionProfile profile)
+    private async Task OpenConnectionAsync(ConnectionProfile profile, bool promptForPassword)
     {
         string? savedPassword = null;
         string? credentialStoreNotice = null;
@@ -1058,13 +1071,17 @@ public sealed partial class MainWindow : Window
             ReportError(T("AccessingCredentialStore"), exception);
         }
 
-        var passwordPrompt = new ConnectionPasswordWindow(profile.Name, savedPassword, credentialStoreNotice);
-        await passwordPrompt.ShowDialog(this);
-        if (passwordPrompt.Password is not { } password)
+        ConnectionPasswordWindow? passwordPrompt = null;
+        var password = savedPassword;
+        if (promptForPassword || string.IsNullOrEmpty(password))
         {
-            savedPassword = null;
-            return;
+            passwordPrompt = new ConnectionPasswordWindow(profile.Name, savedPassword, credentialStoreNotice);
+            await passwordPrompt.ShowDialog(this);
+            password = passwordPrompt.Password;
         }
+
+        if (password is null)
+            return;
 
         _statusText.Text = T("ConnectingToProfile", profile.Name);
         try
@@ -1090,6 +1107,9 @@ public sealed partial class MainWindow : Window
                     AddMessage("Information", T("DatabaseMetadata"), T("LoadingFirstMetadata"));
                     await RefreshMetadataAsync(profile);
                 }
+
+                if (passwordPrompt is null)
+                    return;
 
                 try
                 {
@@ -1128,7 +1148,7 @@ public sealed partial class MainWindow : Window
             password = string.Empty;
             savedPassword = null;
             credentialStoreNotice = null;
-            passwordPrompt.ClearCapturedPassword();
+            passwordPrompt?.ClearCapturedPassword();
         }
     }
 
@@ -1138,20 +1158,30 @@ public sealed partial class MainWindow : Window
             await DisconnectProfileAsync(profile);
     }
 
-    private async Task DisconnectProfileAsync(ConnectionProfile profile)
+    private async Task DisconnectProfileAsync(ConnectionProfile profile, bool fromDoubleClick = false)
     {
         if (!_pendingConnectionChanges.Add(profile.Id))
             return;
 
-        if (SelectedConnection?.Id == profile.Id)
-        {
-            CancelMetadataLoading();
-            _metadataSearchCancellation?.Cancel();
-        }
-
         UpdateActionAvailability();
         try
         {
+            if (fromDoubleClick)
+            {
+                if (_preferences.ShowConnectionDialogsOnDoubleClick &&
+                    !await ConfirmConnectionActionAsync(T("Disconnect"), T("ConfirmDisconnectConnection", profile.Name), T("Disconnect")))
+                    return;
+
+                if (!await SaveSqlEditorRecoveryNowAsync(confirmation: null))
+                    return;
+            }
+
+            if (SelectedConnection?.Id == profile.Id)
+            {
+                CancelMetadataLoading();
+                _metadataSearchCancellation?.Cancel();
+            }
+
             await _sessionManager.DisconnectAsync(profile.Id);
             if (SelectedConnection?.Id == profile.Id)
             {
@@ -2292,6 +2322,7 @@ public sealed partial class MainWindow : Window
             ExecuteSqlShortcut = changes.ExecuteShortcut.ToString(),
             InterfaceLanguage = changes.InterfaceLanguage,
             DownloadAllEmbeddedEngines = changes.DownloadAllEmbeddedEngines,
+            ShowConnectionDialogsOnDoubleClick = changes.ShowConnectionDialogsOnDoubleClick,
             LightThemeColors = changes.Light,
             DarkThemeColors = changes.Dark
         };
@@ -3378,7 +3409,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SaveSqlEditorRecoveryNowAsync(string? confirmation)
+    private async Task<bool> SaveSqlEditorRecoveryNowAsync(string? confirmation)
     {
         var pendingSave = _recoverySaveTask;
         _recoverySaveCancellation?.Cancel();
@@ -3386,10 +3417,12 @@ public sealed partial class MainWindow : Window
         {
             await pendingSave;
             await PersistSqlEditorRecoveryAsync(CancellationToken.None, confirmation);
+            return true;
         }
         catch (Exception exception)
         {
             ReportError(T("SavingEditorRecovery"), exception);
+            return false;
         }
     }
 
