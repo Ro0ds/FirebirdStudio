@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -12,7 +15,29 @@ namespace FirebirdStudio.Desktop.Views;
 public sealed partial class QueryResultsView : UserControl
 {
     private enum Status { Ready, Running, Completed, Cancelled, Failed }
-    private sealed record SortHeader(int ColumnIndex, string Title, Button Button, TextBlock Indicator);
+    private sealed class SortHeader(int columnIndex, string title) : INotifyPropertyChanged
+    {
+        public int ColumnIndex { get; } = columnIndex;
+        public string Title { get; } = title;
+        public string? Indicator { get; private set; }
+        public bool IsSorted => Indicator is not null;
+        public string Description { get; private set; } = T("ColumnSortAction", title, T("SortAscending"));
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void Update(bool? descending)
+        {
+            Indicator = descending switch { true => "↓", false => "↑", _ => null };
+            var sortAction = T(descending == false ? "SortDescending" : "SortAscending");
+            Description = T(descending switch
+            {
+                true => "ColumnSortedDescending",
+                false => "ColumnSortedAscending",
+                null => "ColumnSortAction"
+            }, Title, sortAction);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        }
+    }
 
     private static readonly IComparer<IComparable?> SortValueComparer = Comparer<IComparable?>.Create(CompareSortValues);
     private ResultTableRow[] _resultRows = [];
@@ -107,33 +132,41 @@ public sealed partial class QueryResultsView : UserControl
         _activeSortHeader = null;
         for (var index = 0; index < titles.Count; index++)
         {
-            var title = new TextBlock
-            {
-                Text = titles[index],
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
-                Classes = { "panel-title" }
-            };
-            var indicator = new TextBlock
-            {
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Classes = { "secondary" }
-            };
-            var content = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                Children = { title, indicator }
-            };
-            Grid.SetColumn(indicator, 1);
-            var button = new Button { Content = content, Classes = { "result-column-sort" } };
-            var header = new SortHeader(index, titles[index], button, indicator);
-            UpdateSortHeader(header, descending: null);
-            button.Click += (_, _) => SortByColumn(header);
             var column = QueryResultsGrid.Columns[index];
             column.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            column.Header = button;
+            column.Header = new SortHeader(index, titles[index]);
+            column.HeaderTemplate = new FuncDataTemplate<SortHeader>((header, _) => CreateSortButton(header!));
         }
+    }
+
+    private Button CreateSortButton(SortHeader header)
+    {
+        var title = new TextBlock
+        {
+            Text = header.Title,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            Classes = { "panel-title" }
+        };
+        var indicator = new TextBlock
+        {
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Classes = { "secondary" }
+        };
+        indicator.Bind(TextBlock.TextProperty, new Binding(nameof(SortHeader.Indicator)) { Source = header });
+        indicator.Bind(IsVisibleProperty, new Binding(nameof(SortHeader.IsSorted)) { Source = header });
+        var content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children = { title, indicator }
+        };
+        Grid.SetColumn(indicator, 1);
+        var button = new Button { Content = content, Classes = { "result-column-sort" } };
+        button.Bind(AutomationProperties.NameProperty, new Binding(nameof(SortHeader.Description)) { Source = header });
+        button.Bind(ToolTip.TipProperty, new Binding(nameof(SortHeader.Description)) { Source = header });
+        button.Click += (_, _) => SortByColumn(header);
+        return button;
     }
 
     private void SortByColumn(SortHeader header)
@@ -147,25 +180,10 @@ public sealed partial class QueryResultsView : UserControl
         QueryResultsGrid.SelectedItem = selectedRow;
 
         if (_activeSortHeader is { } previousHeader)
-            UpdateSortHeader(previousHeader, descending: null);
+            previousHeader.Update(descending: null);
         _activeSortHeader = header;
         _sortDescending = descending;
-        UpdateSortHeader(header, descending);
-    }
-
-    private static void UpdateSortHeader(SortHeader header, bool? descending)
-    {
-        header.Indicator.Text = descending switch { true => "↓", false => "↑", _ => null };
-        header.Indicator.IsVisible = descending.HasValue;
-        var sortAction = descending == false ? T("SortDescending") : T("SortAscending");
-        var description = descending switch
-        {
-            true => T("ColumnSortedDescending", header.Title, sortAction),
-            false => T("ColumnSortedAscending", header.Title, sortAction),
-            _ => T("ColumnSortAction", header.Title, sortAction)
-        };
-        AutomationProperties.SetName(header.Button, description);
-        ToolTip.SetTip(header.Button, description);
+        header.Update(descending);
     }
 
     private static int CompareSortValues(IComparable? left, IComparable? right)
