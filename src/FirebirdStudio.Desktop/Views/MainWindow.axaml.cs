@@ -3325,7 +3325,7 @@ public sealed partial class MainWindow : Window
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
                 return;
 
-            ResultTable.Populate(_tableDataGrid, page.Columns, page.Rows);
+            ResultTable.Populate(_tableDataGrid, page.Columns, page.Rows, reuseColumns: true);
             _currentTableDataOffset = offset;
             _currentTableDataPage = page;
             _previousTableDataPageButton.IsEnabled = page.HasPrevious;

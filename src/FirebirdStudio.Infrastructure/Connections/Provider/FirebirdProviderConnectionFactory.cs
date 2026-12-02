@@ -608,7 +608,14 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                     foreach (var parameter in parameters)
                         AddParameter(command, parameter.Name, parameter.Value);
                     await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                    for (var index = 0; index < reader.FieldCount; index++) columns.Add(reader.GetName(index));
+                    var placeholders = new string?[reader.FieldCount];
+                    for (var index = 0; index < reader.FieldCount; index++)
+                    {
+                        columns.Add(reader.GetName(index));
+                        var typeName = reader.GetDataTypeName(index);
+                        placeholders[index] = typeName.Contains("BLOB", StringComparison.OrdinalIgnoreCase) ? "[BLOB]" :
+                            typeName.Contains("ARRAY", StringComparison.OrdinalIgnoreCase) ? "[ARRAY]" : null;
+                    }
                     var keyOrdinals = primaryKeyColumns.Select(reader.GetOrdinal).ToArray();
                     while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
@@ -620,12 +627,7 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
                         var values = new string[columns.Count];
                         for (var index = 0; index < columns.Count; index++)
-                        {
-                            var typeName = reader.GetDataTypeName(index);
-                            values[index] = typeName.Contains("BLOB", StringComparison.OrdinalIgnoreCase) ? "[BLOB]" :
-                                typeName.Contains("ARRAY", StringComparison.OrdinalIgnoreCase) ? "[ARRAY]" :
-                                FormatSqlValue(reader.GetValue(index));
-                        }
+                            values[index] = placeholders[index] ?? FormatSqlValue(reader.GetValue(index));
                         rows.Add(values);
                         if (hasStableOrder)
                         {

@@ -15,17 +15,21 @@ internal static class ResultTable
         TableView grid,
         IReadOnlyList<string> columns,
         IReadOnlyList<IReadOnlyList<string>> rows,
-        IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues = null)
+        IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues = null,
+        bool reuseColumns = false)
     {
-        grid.Columns.Clear();
-        for (var index = 0; index < columns.Count; index++)
+        if (!reuseColumns || !grid.Columns.Select(column => column.Header as string).SequenceEqual(columns))
         {
-            grid.Columns.Add(new TableViewColumn
+            grid.Columns.Clear();
+            for (var index = 0; index < columns.Count; index++)
             {
-                Header = columns[index],
-                Binding = new Binding($"Values[{index}]"),
-                Width = new GridLength(160)
-            });
+                grid.Columns.Add(new TableViewColumn
+                {
+                    Header = columns[index],
+                    Binding = new Binding($"Values[{index}]"),
+                    Width = new GridLength(160)
+                });
+            }
         }
 
         var items = rows.Select((row, index) => new ResultTableRow(row.ToArray(), sortValues?[index])).ToArray();
