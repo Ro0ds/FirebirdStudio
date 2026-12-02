@@ -125,6 +125,7 @@ public sealed class FirebirdTcpIntegrationTests
             var result = await Execute("SELECT LABEL FROM STUDIO_IT WHERE ID = @id",
                 new Dictionary<string, object?> { ["id"] = 7 });
             Assert.Equal("ação", Assert.Single(Assert.Single(result.Rows)));
+            await VerifySqlResultPagesAsync(sessions, session.Session, ct);
             await sessions.DisconnectAsync(profile.Id, ct);
             Assert.Empty(sessions.GetActiveSessions());
         }
@@ -132,6 +133,84 @@ public sealed class FirebirdTcpIntegrationTests
         {
             FbConnection.DropDatabase(connectionString);
         }
+    }
+
+    public static bool HasEmbeddedClient =>
+        File.Exists(Environment.GetEnvironmentVariable("FIREBIRD_TEST_CLIENT_LIBRARY"));
+
+    [Fact(Skip = "Set FIREBIRD_TEST_CLIENT_LIBRARY to run against an embedded engine.",
+        SkipUnless = nameof(HasEmbeddedClient))]
+    [Trait("Category", "FirebirdIntegration")]
+    public async Task ReadsSqlResultPagesOverEmbeddedFirebird()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var profile = new ConnectionProfile
+        {
+            Name = "Embedded SQL pagination",
+            Database = Path.Combine(Path.GetTempPath(), $"studio-pages-{Guid.NewGuid():N}.fdb"),
+            ServerType = ConnectionServerType.Embedded,
+            ClientLibraryPath = GetRequiredSetting("FIREBIRD_TEST_CLIENT_LIBRARY"),
+            Pooling = false
+        };
+        const string password = "masterkey";
+        await FirebirdDatabaseCreator.CreateAsync(profile, password, ct);
+        try
+        {
+            await using var sessions = new FirebirdSessionManager();
+            var connected = await sessions.ConnectAsync(profile, password, ct);
+            Assert.True(connected.Succeeded, connected.Message);
+            Assert.NotNull(connected.Session);
+            await VerifySqlResultPagesAsync(sessions, connected.Session, ct);
+
+            using var closeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            closeTimeout.CancelAfter(TimeSpan.FromSeconds(10));
+            var firstPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reading = sessions.ReadSqlPagesAsync(connected.Session,
+                "SELECT RDB$RELATION_NAME FROM RDB$RELATIONS", null, 1, async (_, token) =>
+                {
+                    firstPage.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, token);
+                    return true;
+                }, closeTimeout.Token);
+            await firstPage.Task.WaitAsync(closeTimeout.Token);
+            await sessions.DisconnectAsync(profile.Id, closeTimeout.Token);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+            Assert.Empty(sessions.GetActiveSessions());
+        }
+        finally
+        {
+            FbConnection.DropDatabase(FirebirdConnectionStringFactory.Build(profile, password));
+        }
+    }
+
+    private static async Task VerifySqlResultPagesAsync(
+        FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT 1 AS ID FROM RDB$DATABASE UNION ALL
+            SELECT 2 FROM RDB$DATABASE UNION ALL
+            SELECT 3 FROM RDB$DATABASE UNION ALL
+            SELECT 4 FROM RDB$DATABASE UNION ALL
+            SELECT 5 FROM RDB$DATABASE ORDER BY 1
+            """;
+        var seen = new List<string>();
+        var last = await sessions.ReadSqlPagesAsync(session, sql, null, 2, async (page, token) =>
+        {
+            Assert.True(page.HasMoreRows);
+            Assert.Equal(2, page.Rows.Count);
+            seen.AddRange(page.Rows.Select(row => Assert.Single(row)));
+            var query = await sessions.ExecuteSqlAsync(session.ProfileId, "SELECT 9 FROM RDB$DATABASE", token);
+            Assert.Equal("9", Assert.Single(Assert.Single(query.Rows)));
+            return true;
+        }, ct);
+        Assert.False(last.HasMoreRows);
+        seen.Add(Assert.Single(Assert.Single(last.Rows)));
+        Assert.Equal(new[] { "1", "2", "3", "4", "5" }, seen);
+
+        var stopped = await sessions.ReadSqlPagesAsync(session, sql, null, 2,
+            (_, _) => Task.FromResult(false), ct);
+        Assert.True(stopped.HasMoreRows);
+        Assert.Equal(2, stopped.Rows.Count);
     }
 
     private static async Task VerifyRunningCancellationAsync(

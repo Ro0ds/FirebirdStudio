@@ -45,12 +45,16 @@ public sealed partial class QueryResultsView : UserControl
     private bool _sortDescending;
 
     internal event EventHandler? ClearRequested;
+    internal event EventHandler? NextPageRequested;
+    internal event EventHandler? StopPagingRequested;
     internal event Action<string>? CopyRowRequested;
 
     public QueryResultsView()
     {
         InitializeComponent();
         ClearResultsButton.Click += (_, _) => ClearRequested?.Invoke(this, EventArgs.Empty);
+        NextResultPageButton.Click += (_, _) => NextPageRequested?.Invoke(this, EventArgs.Empty);
+        StopResultPagingButton.Click += (_, _) => StopPagingRequested?.Invoke(this, EventArgs.Empty);
         FirstResultRowButton.Click += (_, _) => NavigateToRow(0);
         LastResultRowButton.Click += (_, _) => NavigateToRow(QueryResultsGrid.ItemCount - 1);
         CopyResultRowButton.Click += (_, _) => CopySelectedRow();
@@ -71,18 +75,37 @@ public sealed partial class QueryResultsView : UserControl
 
     internal void ShowFailed() => ShowStatus(Status.Failed, T("ExecutionFailed"));
 
-    internal void ShowResult(SqlExecutionResult result)
+    internal void SetPageNavigation(bool canAdvance, bool isOpen, bool loading = false)
+    {
+        ResultPageActions.IsVisible = isOpen;
+        NextResultPageButton.IsEnabled = canAdvance;
+        NextResultPageButton.Content = T(loading ? "Loading" : "Next");
+    }
+
+    internal void ShowResult(SqlExecutionResult result, long first = 0, long last = 0)
     {
         var summary = T("StatementCompleted");
         if (result.Columns.Count > 0)
         {
-            _resultRows = ResultTable.Populate(QueryResultsGrid, result.Columns, result.Rows, result.SortValues);
-            if (_resultRows.Length > 0)
-                ConfigureSortHeaders(result.Columns);
+            if (first > 1)
+            {
+                _activeSortHeader?.Update(null);
+                _activeSortHeader = null;
+                _resultRows = ResultTable.ReplaceRows(QueryResultsGrid, result.Rows, result.SortValues);
+                NavigateToRow(0);
+            }
+            else
+            {
+                _resultRows = ResultTable.Populate(QueryResultsGrid, result.Columns, result.Rows, result.SortValues);
+                if (_resultRows.Length > 0)
+                    ConfigureSortHeaders(result.Columns);
+            }
             var count = result.Rows.Count;
             summary = result.HasMoreRows
                 ? T(count == 1 ? "OneRowShown" : "RowsShown", count)
                 : T(count == 1 ? "OneRowReturned" : "RowsReturned", count);
+            if (first > 0 && (first > 1 || result.HasMoreRows))
+                summary = T(result.HasMoreRows ? "SqlResultRowRange" : "SqlResultFinalRowRange", first, last);
         }
         else if (result.RowsAffected >= 0)
         {

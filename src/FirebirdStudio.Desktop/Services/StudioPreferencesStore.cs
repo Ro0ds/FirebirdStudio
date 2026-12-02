@@ -16,6 +16,7 @@ internal sealed record StudioPreferences(
     public string InterfaceLanguage { get; init; } = StudioText.English;
     public bool DownloadAllEmbeddedEngines { get; init; }
     public bool ShowConnectionDialogsOnDoubleClick { get; init; }
+    public int SqlResultPageSize { get; init; } = 500;
 
     [JsonIgnore]
     public Key ExecuteSqlKey => SqlExecutionShortcuts.Resolve(ExecuteSqlShortcut);
@@ -85,6 +86,7 @@ internal sealed class StudioPreferencesStore
                 MetadataCategoryOrder = order,
                 ConnectionDisplayMode = connectionDisplayMode,
                 ExecuteSqlShortcut = preferences.ExecuteSqlKey.ToString(),
+                SqlResultPageSize = Math.Clamp(preferences.SqlResultPageSize, 1, 500),
                 InterfaceLanguage = StudioText.ResolveLanguage(preferences.InterfaceLanguage)
             };
         }

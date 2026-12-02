@@ -85,4 +85,9 @@ public interface IFirebirdSessionManager
         IReadOnlyDictionary<string, object?>? parameters = null,
         ConnectionSessionInfo? expectedSession = null,
         bool allowParallel = false);
+
+    Task<SqlExecutionResult> ReadSqlPagesAsync(
+        ConnectionSessionInfo session, string sql, IReadOnlyDictionary<string, object?>? parameters,
+        int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
+        CancellationToken cancellationToken);
 }

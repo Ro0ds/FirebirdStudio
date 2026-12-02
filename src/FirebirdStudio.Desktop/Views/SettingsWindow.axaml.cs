@@ -8,7 +8,8 @@ using static FirebirdStudio.Desktop.Services.StudioText;
 namespace FirebirdStudio.Desktop.Views;
 
 internal sealed record SettingsChanges(Key ExecuteShortcut, string InterfaceLanguage, ThemeColorOverrides? Light,
-    ThemeColorOverrides? Dark, bool DownloadAllEmbeddedEngines, bool ShowConnectionDialogsOnDoubleClick);
+    ThemeColorOverrides? Dark, bool DownloadAllEmbeddedEngines, bool ShowConnectionDialogsOnDoubleClick,
+    int SqlResultPageSize);
 
 internal sealed partial class SettingsWindow : Window
 {
@@ -30,6 +31,7 @@ internal sealed partial class SettingsWindow : Window
         EmbeddedEnginesSettingsTab.IsVisible = EmbeddedFirebirdInstaller.IsSupported;
         EmbeddedDownloadBox.SelectedIndex = preferences.DownloadAllEmbeddedEngines ? 1 : 0;
         ShowConnectionDialogsBox.IsChecked = preferences.ShowConnectionDialogsOnDoubleClick;
+        SqlResultPageSizeBox.Value = preferences.SqlResultPageSize;
         InterfaceLanguageBox.SelectedIndex = preferences.InterfaceLanguage == StudioText.Portuguese ? 1 : 0;
         ExecuteSqlShortcutBox.ItemsSource = SqlExecutionShortcuts.Options;
         ExecuteSqlShortcutBox.SelectedItem = preferences.ExecuteSqlKey;
@@ -159,7 +161,8 @@ internal sealed partial class SettingsWindow : Window
             return;
 
         Close(new SettingsChanges(shortcut, language, _appearance.CreateOverrides("Light", light.Palette),
-            _appearance.CreateOverrides("Dark", dark.Palette), downloadAll, ShowConnectionDialogsBox.IsChecked == true));
+            _appearance.CreateOverrides("Dark", dark.Palette), downloadAll, ShowConnectionDialogsBox.IsChecked == true,
+            (int)(SqlResultPageSizeBox.Value ?? 500)));
     }
 
     private async Task<bool> DownloadEnginesAsync()

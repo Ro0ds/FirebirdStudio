@@ -32,6 +32,12 @@ internal static class ResultTable
             }
         }
 
+        return ReplaceRows(grid, rows, sortValues);
+    }
+
+    public static ResultTableRow[] ReplaceRows(TableView grid, IReadOnlyList<IReadOnlyList<string>> rows,
+        IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues)
+    {
         var items = rows.Select((row, index) => new ResultTableRow(row.ToArray(), sortValues?[index])).ToArray();
         grid.ItemsSource = items;
         return items;

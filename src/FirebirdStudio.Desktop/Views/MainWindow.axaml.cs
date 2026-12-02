@@ -94,7 +94,6 @@ public sealed partial class MainWindow : Window
     private readonly MenuItem _queryQueueMenuItem;
     private readonly QueryHistoryView _dockedQueryHistory;
     private readonly QueryHistoryView _tabbedQueryHistory;
-    private QueryResultsView _queryResults => GetSqlOutput(_displayedSqlEditor).Results;
     private readonly TabControl _editorTabs;
     private readonly List<SqlEditorState> _sqlEditors = [];
     private TabItem? _lastActiveSqlTab;
@@ -1182,6 +1181,8 @@ public sealed partial class MainWindow : Window
                 _metadataSearchCancellation?.Cancel();
             }
 
+            await Task.WhenAll(_sqlEditors.Where(editor => editor.Pages?.ProfileId == profile.Id)
+                .Select(CloseSqlResultPagesAsync));
             await _sessionManager.DisconnectAsync(profile.Id);
             if (SelectedConnection?.Id == profile.Id)
             {
@@ -1933,17 +1934,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void ClearResults()
+    private async Task ClearResultsAsync(SqlEditorState editor)
     {
-        if (_displayedSqlEditor.Running is not null)
+        if (editor.Running is not null)
         {
             ShowFooterNotification(T("WaitToClearResults"), "information");
             return;
         }
 
-        _queryResults.Reset();
+        GetSqlOutput(editor).Results.Reset();
         _statusText.Text = T("ResultsClearedStatus");
         ShowFooterNotification(T("ResultsCleared"), "success");
+        await CloseSqlResultPagesAsync(editor);
     }
 
     private async Task CopyToClipboardAsync(string text, string errorContext, string successMessage)
@@ -2089,15 +2091,32 @@ public sealed partial class MainWindow : Window
         var outcome = string.Empty;
         try
         {
+            await CloseSqlResultPagesAsync(editor);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_pendingConnectionChanges.Contains(profileId))
+                throw new OperationCanceledException();
+
             output.Results.ShowRunning();
             output.Messages.CurrentStatus.Text = T("ExecutingOnProfile", request.Session.ProfileName);
             UpdateActionAvailability();
             measurement?.StartDataRead();
             // A provider may block before returning an incomplete task, including
             // while starting a transaction or waiting for the statement result.
-            var result = await Task.Run(
-                () => _sessionManager.ExecuteSqlAsync(profileId, executionSql, cancellationToken, request.Parameters, request.Session, allowParallel: true),
-                cancellationToken);
+            SqlExecutionResult result;
+            if (SqlCompletionCatalog.IsSelect(sql))
+            {
+                var pages = new SqlResultPages(_sessionManager, request, executionSql, _preferences.SqlResultPageSize);
+                editor.Pages = pages;
+                result = await pages.ReadAsync(cancellationToken);
+                if (!ReferenceEquals(editor.Pages, pages))
+                    throw new OperationCanceledException();
+            }
+            else
+            {
+                result = await Task.Run(
+                    () => _sessionManager.ExecuteSqlAsync(profileId, executionSql, cancellationToken, request.Parameters, request.Session, allowParallel: true),
+                    cancellationToken);
+            }
             measurement?.FinishDataRead();
             succeeded = true;
             if (SqlCompletionCatalog.MayChangeSchema(sql))
@@ -2110,7 +2129,10 @@ public sealed partial class MainWindow : Window
                 : result.RowsAffected >= 0
                     ? T("RowsAffectedInTime", result.RowsAffected, result.Elapsed.TotalMilliseconds)
                     : T("StatementTime", result.Elapsed.TotalMilliseconds);
-            output.Results.ShowResult(result);
+            if (editor.Pages is { } resultPages)
+                await ShowSqlResultPageAsync(editor, resultPages, result);
+            else
+                output.Results.ShowResult(result);
             output.Messages.CurrentStatus.Text = outcome;
             AddMessage("Success", T("SqlExecution"), outcome, editor);
             SelectSqlOutputTab(editor, showMessages: false);
@@ -2126,6 +2148,7 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
+            await CloseSqlResultPagesAsync(editor);
             cancelled = true;
             outcome = T("QueryCancelledStatus");
             output.Results.ShowCancelled();
@@ -2133,6 +2156,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception exception)
         {
+            await CloseSqlResultPagesAsync(editor);
             outcome = exception.Message;
             output.Results.ShowFailed();
             ReportError(T("SqlExecutionRollback"), exception, editor: editor);
@@ -2323,6 +2347,7 @@ public sealed partial class MainWindow : Window
             InterfaceLanguage = changes.InterfaceLanguage,
             DownloadAllEmbeddedEngines = changes.DownloadAllEmbeddedEngines,
             ShowConnectionDialogsOnDoubleClick = changes.ShowConnectionDialogsOnDoubleClick,
+            SqlResultPageSize = changes.SqlResultPageSize,
             LightThemeColors = changes.Light,
             DarkThemeColors = changes.Dark
         };
@@ -2814,6 +2839,7 @@ public sealed partial class MainWindow : Window
         UpdateActionAvailability();
         if (editor.QueueTask is { } runner)
             await runner;
+        await CloseSqlResultPagesAsync(editor);
 
         editorIndex = _sqlEditors.IndexOf(editor);
         _sqlEditors.RemoveAt(editorIndex);

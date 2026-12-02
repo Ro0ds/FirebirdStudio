@@ -362,6 +362,10 @@
   <data name="RowsReturned" xml:space="preserve"><value>{0:N0} linhas retornadas</value></data>
   <data name="RowsReturnedInTime" xml:space="preserve"><value>Linhas retornadas: {0} em {1:N0} ms</value></data>
   <data name="RowsShown" xml:space="preserve"><value>{0:N0} linhas exibidas</value></data>
+  <data name="SqlResultPageSize" xml:space="preserve"><value>Linhas por página no editor SQL</value></data>
+  <data name="SqlResultRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0} · mais disponíveis</value></data>
+  <data name="SqlResultFinalRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0} · {1:N0} no total</value></data>
+  <data name="StopResultPaging" xml:space="preserve"><value>Encerrar leitura</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Testar conexão</value></data>
   <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · início às {2:T} · {3}</value></data>
   <data name="SqlQueue" xml:space="preserve"><value>Filas SQL</value></data>
