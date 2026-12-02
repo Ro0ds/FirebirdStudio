@@ -2348,6 +2348,7 @@ public sealed partial class MainWindow : Window
             DownloadAllEmbeddedEngines = changes.DownloadAllEmbeddedEngines,
             ShowConnectionDialogsOnDoubleClick = changes.ShowConnectionDialogsOnDoubleClick,
             SqlResultPageSize = changes.SqlResultPageSize,
+            EnableExperimentalFeatures = changes.EnableExperimentalFeatures,
             LightThemeColors = changes.Light,
             DarkThemeColors = changes.Dark
         };
@@ -2355,6 +2356,8 @@ public sealed partial class MainWindow : Window
             return;
 
         _preferences = updatedPreferences;
+        foreach (var editor in _sqlEditors)
+            editor.Output?.Results.SetExperimentalGridEnabled(changes.EnableExperimentalFeatures);
         ApplyTheme();
         ApplyExecuteSqlShortcut();
         await SavePreferencesAsync(T(changes.InterfaceLanguage == Culture.Name ? "SettingsSaved" : "SettingsSavedRestart"));

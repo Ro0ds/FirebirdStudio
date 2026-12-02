@@ -39,8 +39,11 @@ public sealed partial class QueryResultsView : UserControl
         }
     }
 
-    private static readonly IComparer<IComparable?> SortValueComparer = Comparer<IComparable?>.Create(CompareSortValues);
+    internal static readonly IComparer<IComparable?> SortValueComparer = Comparer<IComparable?>.Create(CompareSortValues);
     private ResultTableRow[] _resultRows = [];
+    private SqlExecutionResult? _currentResult;
+    private ExperimentalResultsGrid? _experimentalGrid;
+    private bool _experimentalGridEnabled;
     private SortHeader? _activeSortHeader;
     private bool _sortDescending;
 
@@ -56,13 +59,44 @@ public sealed partial class QueryResultsView : UserControl
         NextResultPageButton.Click += (_, _) => NextPageRequested?.Invoke(this, EventArgs.Empty);
         StopResultPagingButton.Click += (_, _) => StopPagingRequested?.Invoke(this, EventArgs.Empty);
         FirstResultRowButton.Click += (_, _) => NavigateToRow(0);
-        LastResultRowButton.Click += (_, _) => NavigateToRow(QueryResultsGrid.ItemCount - 1);
+        LastResultRowButton.Click += (_, _) => NavigateToRow(RowCount - 1);
         CopyResultRowButton.Click += (_, _) => CopySelectedRow();
-        QueryResultsGrid.SelectionChanged += (_, _) =>
-            CopyResultRowButton.IsEnabled = QueryResultsGrid.SelectedItem is ResultTableRow;
+        QueryResultsGrid.SelectionChanged += (_, _) => UpdateCopyAvailability();
         QueryResultsGrid.ContainerPrepared += OnResultRowPrepared;
         QueryResultsGrid.KeyDown += OnGridKeyDown;
         Reset();
+    }
+
+    private int RowCount => _experimentalGrid?.RowCount ?? QueryResultsGrid.ItemCount;
+
+    internal void SetExperimentalGridEnabled(bool enabled)
+    {
+        if (_experimentalGridEnabled == enabled)
+            return;
+
+        _experimentalGridEnabled = enabled;
+        if (_experimentalGrid is { } existing)
+        {
+            ResultsGridHost.Children.Remove(existing);
+            existing.Clear();
+            _experimentalGrid = null;
+        }
+        if (_currentResult is { } result)
+            DisplayResultGrid(result, nextPage: false);
+        UpdateCopyAvailability();
+    }
+
+    private ExperimentalResultsGrid GetExperimentalGrid()
+    {
+        if (_experimentalGrid is { } current)
+            return current;
+
+        var grid = new ExperimentalResultsGrid();
+        grid.CopyRequested += CopyRow;
+        grid.SelectionChanged += UpdateCopyAvailability;
+        _experimentalGrid = grid;
+        ResultsGridHost.Children.Insert(1, grid);
+        return grid;
     }
 
     internal void Reset() => ShowStatus(Status.Ready, T("Ready"));
@@ -87,7 +121,39 @@ public sealed partial class QueryResultsView : UserControl
         var summary = T("StatementCompleted");
         if (result.Columns.Count > 0)
         {
-            if (first > 1)
+            _currentResult = result;
+            DisplayResultGrid(result, first > 1);
+            var count = result.Rows.Count;
+            summary = result.HasMoreRows
+                ? T(count == 1 ? "OneRowShown" : "RowsShown", count)
+                : T(count == 1 ? "OneRowReturned" : "RowsReturned", count);
+            if (first > 0 && (first > 1 || result.HasMoreRows))
+                summary = T(result.HasMoreRows ? "SqlResultRowRange" : "SqlResultFinalRowRange", first, last);
+        }
+        else if (result.RowsAffected >= 0)
+        {
+            summary = T(result.RowsAffected == 1 ? "OneRowAffected" : "RowsAffected", result.RowsAffected);
+        }
+        if (result.Columns.Count == 0)
+            _currentResult = null;
+
+        ShowStatus(Status.Completed, summary, result.Elapsed, result.HasMoreRows);
+    }
+
+    private void DisplayResultGrid(SqlExecutionResult result, bool nextPage)
+    {
+        if (_experimentalGridEnabled)
+        {
+            if (QueryResultsGrid.Columns.Count > 0)
+                ClearLegacyGrid();
+            QueryResultsGrid.IsVisible = false;
+            var grid = GetExperimentalGrid();
+            grid.IsVisible = true;
+            grid.ShowResult(result, nextPage);
+        }
+        else
+        {
+            if (nextPage && QueryResultsGrid.Columns.Count > 0)
             {
                 _activeSortHeader?.Update(null);
                 _activeSortHeader = null;
@@ -100,33 +166,31 @@ public sealed partial class QueryResultsView : UserControl
                 if (_resultRows.Length > 0)
                     ConfigureSortHeaders(result.Columns);
             }
-            var count = result.Rows.Count;
-            summary = result.HasMoreRows
-                ? T(count == 1 ? "OneRowShown" : "RowsShown", count)
-                : T(count == 1 ? "OneRowReturned" : "RowsReturned", count);
-            if (first > 0 && (first > 1 || result.HasMoreRows))
-                summary = T(result.HasMoreRows ? "SqlResultRowRange" : "SqlResultFinalRowRange", first, last);
+            QueryResultsGrid.IsVisible = true;
         }
-        else if (result.RowsAffected >= 0)
-        {
-            summary = T(result.RowsAffected == 1 ? "OneRowAffected" : "RowsAffected", result.RowsAffected);
-        }
+    }
 
-        ShowStatus(Status.Completed, summary, result.Elapsed, result.HasMoreRows);
+    private void ClearLegacyGrid()
+    {
+        _resultRows = [];
+        _activeSortHeader = null;
+        QueryResultsGrid.ItemsSource = null;
+        QueryResultsGrid.Columns.Clear();
     }
 
     private void ShowStatus(Status status, string summary, TimeSpan? elapsed = null, bool isPartial = false)
     {
-        var showGrid = status == Status.Completed && QueryResultsGrid.Columns.Count > 0;
+        var showGrid = status == Status.Completed && _currentResult is not null;
         if (!showGrid)
         {
-            _resultRows = [];
-            _activeSortHeader = null;
-            QueryResultsGrid.ItemsSource = null;
-            QueryResultsGrid.Columns.Clear();
+            _currentResult = null;
+            ClearLegacyGrid();
+            _experimentalGrid?.Clear();
         }
 
-        QueryResultsGrid.IsVisible = showGrid;
+        QueryResultsGrid.IsVisible = showGrid && !_experimentalGridEnabled;
+        if (_experimentalGrid is { } grid)
+            grid.IsVisible = showGrid && _experimentalGridEnabled;
         ResultsSummary.Text = summary;
         ResultsSummary.Classes.Set("error", status == Status.Failed);
         ResultsSummary.Classes.Set("information", status == Status.Cancelled);
@@ -135,17 +199,23 @@ public sealed partial class QueryResultsView : UserControl
         ResultsElapsed.IsVisible = elapsed.HasValue;
         PartialResults.IsVisible = isPartial;
         ResultsHint.IsVisible = status == Status.Ready;
-        var hasRows = showGrid && QueryResultsGrid.ItemCount > 0;
+        var hasRows = showGrid && RowCount > 0;
         FirstResultRowButton.IsEnabled = hasRows;
         LastResultRowButton.IsEnabled = hasRows;
         ClearResultsButton.IsEnabled = status is Status.Completed or Status.Cancelled or Status.Failed;
+        UpdateCopyAvailability();
     }
 
     private void NavigateToRow(int index)
     {
-        if (index < 0 || index >= QueryResultsGrid.ItemCount)
+        if (index < 0 || index >= RowCount)
             return;
 
+        if (_experimentalGrid is { } grid)
+        {
+            grid.NavigateToRow(index);
+            return;
+        }
         QueryResultsGrid.SelectedIndex = index;
         QueryResultsGrid.ScrollIntoView(index);
     }
@@ -253,12 +323,21 @@ public sealed partial class QueryResultsView : UserControl
 
     private void CopySelectedRow()
     {
-        if (QueryResultsGrid.SelectedItem is ResultTableRow row)
+        if (_experimentalGrid is { } grid)
+            grid.CopySelectedRow();
+        else if (QueryResultsGrid.SelectedItem is ResultTableRow row)
             CopyRow(row);
     }
 
-    private void CopyRow(ResultTableRow row) =>
-        CopyRowRequested?.Invoke(string.Join('\t', row.Values.Select(EscapeClipboardValue)));
+    private void UpdateCopyAvailability() =>
+        CopyResultRowButton.IsEnabled = _experimentalGrid is { } grid
+            ? grid.SelectedIndex >= 0
+            : QueryResultsGrid.SelectedItem is ResultTableRow;
+
+    private void CopyRow(ResultTableRow row) => CopyRow(row.Values);
+
+    private void CopyRow(IReadOnlyList<string> values) =>
+        CopyRowRequested?.Invoke(string.Join('\t', values.Select(EscapeClipboardValue)));
 
     private static string EscapeClipboardValue(string value)
     {

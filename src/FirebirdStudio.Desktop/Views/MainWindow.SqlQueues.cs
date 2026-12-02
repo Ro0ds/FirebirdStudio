@@ -63,6 +63,7 @@ public sealed partial class MainWindow
             return previous;
 
         var output = new SqlEditorOutput();
+        output.Results.SetExperimentalGridEnabled(_preferences.EnableExperimentalFeatures);
         output.Messages.BindEntries(output.Entries);
         output.Messages.ClearRequested += (_, _) => ClearMessages();
         output.Messages.CopyDetailsRequested += async details =>

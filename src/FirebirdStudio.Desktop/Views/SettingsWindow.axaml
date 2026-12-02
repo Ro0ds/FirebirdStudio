@@ -42,6 +42,8 @@
                            Increment="50" FormatString="0" Width="125"
                            AutomationProperties.Name="{loc:StudioText SqlResultPageSize}" />
           </Grid>
+          <CheckBox x:Name="ExperimentalFeaturesBox" Content="{loc:StudioText EnableExperimentalFeatures}" />
+          <TextBlock Text="{loc:StudioText ExperimentalFeaturesHint}" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
       </TabItem>
       <TabItem Header="{loc:StudioText Appearance}" x:Name="AppearanceSettingsTab">
