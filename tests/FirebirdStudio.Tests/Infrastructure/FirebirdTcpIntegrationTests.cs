@@ -234,7 +234,7 @@ public sealed class FirebirdTcpIntegrationTests
         FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
     {
         static SqlScriptCommand[] Parse(string sql) =>
-            FirebirdSqlScriptParser.Parse(sql).Select(statement => new SqlScriptCommand(statement.Sql, statement.Line, null)).ToArray();
+            FirebirdSqlScriptParser.Parse(sql).Select(statement => new SqlScriptCommand(statement.Sql, statement.Line, null, statement.Control)).ToArray();
 
         var script = Parse("""
             CREATE TABLE STUDIO_SCRIPT_TEST (ID INTEGER NOT NULL CONSTRAINT PK_STUDIO_SCRIPT_TEST PRIMARY KEY);
@@ -282,6 +282,29 @@ public sealed class FirebirdTcpIntegrationTests
             cancellation.Token));
         var remaining = await sessions.ExecuteSqlAsync(session.ProfileId, "SELECT ID FROM STUDIO_SCRIPT_TEST ORDER BY ID", ct);
         Assert.Equal(new[] { "1", "2", "4" }, remaining.Rows.Select(row => Assert.Single(row)));
+
+        var bounded = await sessions.ExecuteScriptAsync(session, Parse("""
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (10);
+            COMMIT WORK;
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (11);
+            ROLLBACK;
+            SELECT ID FROM STUDIO_SCRIPT_TEST WHERE ID >= 10 ORDER BY ID;
+            COMMIT;
+            """), (_, _) => Task.CompletedTask, ct);
+        Assert.Equal("10", Assert.Single(Assert.Single(bounded.Rows)));
+
+        var failedSegment = await Record.ExceptionAsync(() => sessions.ExecuteScriptAsync(session, Parse("""
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (12);
+            COMMIT;
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (13);
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (1);
+            COMMIT;
+            """), (_, _) => Task.CompletedTask, ct));
+        Assert.NotNull(failedSegment);
+        Assert.Contains("PK_STUDIO_SCRIPT_TEST", failedSegment.Message);
+        var persisted = await sessions.ExecuteSqlAsync(session.ProfileId,
+            "SELECT ID FROM STUDIO_SCRIPT_TEST WHERE ID >= 10 ORDER BY ID", ct);
+        Assert.Equal(new[] { "10", "12" }, persisted.Rows.Select(row => Assert.Single(row)));
     }
 
     private static async Task VerifySqlResultPagesAsync(

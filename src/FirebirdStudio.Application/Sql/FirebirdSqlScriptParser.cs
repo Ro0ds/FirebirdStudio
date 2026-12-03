@@ -2,7 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace FirebirdStudio.Application.Sql;
 
-public sealed record FirebirdSqlScriptStatement(string Sql, int Line);
+public enum SqlScriptTransactionControl { None, Commit, Rollback }
+
+public sealed record FirebirdSqlScriptStatement(string Sql, int Line, SqlScriptTransactionControl Control = SqlScriptTransactionControl.None);
 
 public sealed class FirebirdSqlScriptParseException(int line, string reason) : FormatException(reason)
 {
@@ -51,10 +53,16 @@ public static partial class FirebirdSqlScriptParser
             {
                 if (!terminated && terminator != ";")
                     throw new FirebirdSqlScriptParseException(statementLine, $"Expected terminator '{terminator}'.");
-                if (UnsupportedCommand().IsMatch(SqlCompletionCatalog.RemoveCommentsAndStrings(sql)))
+                var commandText = SqlCompletionCatalog.RemoveCommentsAndStrings(sql).TrimEnd();
+                var boundary = TransactionBoundary().Match(commandText);
+                var unsupported = UnsupportedCommand().Match(commandText);
+                if (!boundary.Success && unsupported.Success)
                     throw new FirebirdSqlScriptParseException(statementLine,
-                        "This script uses an isql or transaction command that the Studio does not support.");
-                statements.Add(new FirebirdSqlScriptStatement(sql, statementLine));
+                        $"Unsupported script command: {unsupported.Value.Trim()}.");
+                var control = !boundary.Success ? SqlScriptTransactionControl.None :
+                    boundary.Groups[1].Value.Equals("COMMIT", StringComparison.OrdinalIgnoreCase)
+                        ? SqlScriptTransactionControl.Commit : SqlScriptTransactionControl.Rollback;
+                statements.Add(new FirebirdSqlScriptStatement(sql, statementLine, control));
             }
             start = -1;
         }
@@ -155,6 +163,9 @@ public static partial class FirebirdSqlScriptParser
 
     [GeneratedRegex(@"^(?:COMMIT|ROLLBACK|SET\s+TRANSACTION)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TransactionCommand();
+
+    [GeneratedRegex(@"^(COMMIT|ROLLBACK)(?:\s+WORK)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TransactionBoundary();
 
     [GeneratedRegex(@"^SET\s+TERM(?:INATOR)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SetTermPrefix();

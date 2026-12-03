@@ -1,5 +1,6 @@
 using FirebirdStudio.Core.Connections;
 using FirebirdStudio.Core.Database;
+using FirebirdStudio.Application.Sql;
 
 namespace FirebirdStudio.Application.Connections;
 
@@ -26,7 +27,8 @@ public sealed record SqlExecutionResult(
     public IReadOnlyList<IReadOnlyList<IComparable?>>? SortValues { get; init; }
 }
 
-public sealed record SqlScriptCommand(string Sql, int Line, IReadOnlyDictionary<string, object?>? Parameters);
+public sealed record SqlScriptCommand(string Sql, int Line, IReadOnlyDictionary<string, object?>? Parameters,
+    SqlScriptTransactionControl Control = SqlScriptTransactionControl.None);
 
 public interface ISqlEditorTransaction : IAsyncDisposable
 {

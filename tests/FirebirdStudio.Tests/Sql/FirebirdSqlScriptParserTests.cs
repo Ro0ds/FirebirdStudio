@@ -36,10 +36,22 @@ public sealed class FirebirdSqlScriptParserTests
     [InlineData("SELECT q'{unfinished' FROM RDB$DATABASE;")]
     [InlineData("SELECT 1; /* unfinished")]
     [InlineData("SELECT 'unfinished")]
-    [InlineData("SELECT 1; ROLLBACK;")]
+    [InlineData("SELECT 1; ROLLBACK RETAIN;")]
     public void InvalidScriptsFailDuringPreflight(string sql)
     {
         Assert.Throws<FirebirdSqlScriptParseException>(() => FirebirdSqlScriptParser.Parse(sql));
+    }
+
+    [Fact]
+    public void RecognizesTransactionBoundariesAndNamesUnsupportedCommands()
+    {
+        var statements = FirebirdSqlScriptParser.Parse("SELECT 1 FROM RDB$DATABASE; commit work; /* note */ ROLLBACK;");
+        Assert.Equal(
+            new[] { SqlScriptTransactionControl.None, SqlScriptTransactionControl.Commit, SqlScriptTransactionControl.Rollback },
+            statements.Select(statement => statement.Control));
+        var error = Assert.Throws<FirebirdSqlScriptParseException>(() => FirebirdSqlScriptParser.Parse("\nSET AUTODDL OFF;", 15));
+        Assert.Equal(16, error.Line);
+        Assert.Contains("SET AUTODDL", error.Message);
     }
 
     [Fact]

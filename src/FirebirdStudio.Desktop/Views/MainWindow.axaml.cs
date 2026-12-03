@@ -2041,6 +2041,9 @@ public sealed partial class MainWindow : Window
                 sql = hasSelection ? textEditor.SelectedText : textEditor.Document.Text;
                 var firstLine = hasSelection ? textEditor.Document.GetLineByOffset(textEditor.SelectionStart).LineNumber : 1;
                 script = FirebirdSqlScriptParser.Parse(sql, firstLine);
+                if (editor.ManualTransactions &&
+                    script.FirstOrDefault(statement => statement.Control != SqlScriptTransactionControl.None) is { } boundary)
+                    throw new FirebirdSqlScriptParseException(boundary.Line, T("UseEditorTransactionButtons"));
             }
             else
                 sql = GetSqlToExecute();
@@ -2089,7 +2092,7 @@ public sealed partial class MainWindow : Window
                         : statement.Sql,
                     statement.Line,
                     names.Count > 0 ? names.ToDictionary(name => name, name => parameterValues![name],
-                        StringComparer.OrdinalIgnoreCase) : null);
+                        StringComparer.OrdinalIgnoreCase) : null, statement.Control);
             }).ToArray()
         });
         if (editor.QueueTask is { IsCompleted: false })
@@ -2119,6 +2122,7 @@ public sealed partial class MainWindow : Window
         var sql = request.Sql;
         var script = request.Script;
         var manual = editor.ManualTransactions;
+        var hasBoundaries = script?.Any(command => command.Control != SqlScriptTransactionControl.None) == true;
         var scriptCompleted = 0;
         using var measurement = PerformanceMeasurement.Start();
         var cancellation = new CancellationTokenSource();
@@ -2168,7 +2172,13 @@ public sealed partial class MainWindow : Window
                                 _completionMetadataCache.Remove(profileId);
                                 _completionDomainCache.Remove(profileId);
                             }
-                            AddMessage("Success", context, DescribeSqlResult(commandResult), editor);
+                            var details = command.Control switch
+                            {
+                                SqlScriptTransactionControl.Commit => T("SqlTransactionCommitted"),
+                                SqlScriptTransactionControl.Rollback => T("SqlTransactionRolledBack"),
+                                _ => DescribeSqlResult(commandResult)
+                            };
+                            AddMessage("Success", context, details, editor);
                         });
                     }, cancellationToken, transaction), cancellationToken);
             }
@@ -2198,7 +2208,8 @@ public sealed partial class MainWindow : Window
                 _completionDomainCache.Remove(profileId);
             }
             outcome = script is null ? DescribeSqlResult(result) :
-                T(manual ? "SqlScriptCompletedManual" : "SqlScriptCompleted", scriptCompleted);
+                T(manual ? "SqlScriptCompletedManual" : hasBoundaries ? "SqlScriptCompletedExplicit" : "SqlScriptCompleted",
+                    scriptCompleted);
             if (script is null && manual)
                 outcome += $" · {T("SqlTransactionPending")}";
             if (editor.Pages is { } resultPages)
@@ -2224,7 +2235,8 @@ public sealed partial class MainWindow : Window
             await CloseSqlResultPagesAsync(editor);
             cancelled = true;
             outcome = script is null ? T("QueryCancelledStatus") :
-                T(manual ? "SqlScriptCancelledManual" : "SqlScriptCancelled", scriptCompleted, script.Count);
+                T(manual ? "SqlScriptCancelledManual" : hasBoundaries ? "SqlScriptCancelledExplicit" : "SqlScriptCancelled",
+                    scriptCompleted, script.Count);
             output.Results.ShowCancelled();
             ReportInformation(T("SqlExecution"), outcome, editor);
         }
@@ -2232,7 +2244,8 @@ public sealed partial class MainWindow : Window
         {
             await CloseSqlResultPagesAsync(editor);
             outcome = script is null ? exception.Message :
-                T(manual ? "SqlScriptFailedManual" : "SqlScriptFailed", Math.Min(scriptCompleted + 1, script.Count), script.Count,
+                T(manual ? "SqlScriptFailedManual" : hasBoundaries ? "SqlScriptFailedExplicit" : "SqlScriptFailed",
+                    Math.Min(scriptCompleted + 1, script.Count), script.Count,
                     script[Math.Min(scriptCompleted, script.Count - 1)].Line, scriptCompleted);
             output.Results.ShowFailed();
             ReportError(script is null ? T(manual ? "SqlExecution" : "SqlExecutionRollback") : outcome, exception, editor: editor);

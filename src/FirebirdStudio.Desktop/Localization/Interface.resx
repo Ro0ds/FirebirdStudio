@@ -391,6 +391,9 @@
   <data name="SqlScriptCompletedManual" xml:space="preserve"><value>Script concluído. Comandos executados: {0}. Faça Commit ou Rollback da transação.</value></data>
   <data name="SqlScriptCancelledManual" xml:space="preserve"><value>Script cancelado. Comandos executados em modo de transação manual: {0} de {1}.</value></data>
   <data name="SqlScriptFailedManual" xml:space="preserve"><value>Script interrompido no comando {0}/{1}, linha {2}. Comandos executados em modo de transação manual: {3}.</value></data>
+  <data name="SqlScriptCompletedExplicit" xml:space="preserve"><value>Script concluído. Comandos executados: {0}.</value></data>
+  <data name="SqlScriptCancelledExplicit" xml:space="preserve"><value>Script cancelado. Comandos executados: {0} de {1}. Os commits anteriores continuam valendo.</value></data>
+  <data name="SqlScriptFailedExplicit" xml:space="preserve"><value>Script interrompido perto do comando {0}/{1}, linha {2}. Comandos executados: {3}. Os commits anteriores continuam valendo.</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Encerrar leitura</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Testar conexão</value></data>
   <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · início às {2:T} · {3}</value></data>

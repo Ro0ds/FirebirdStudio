@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using FirebirdSql.Data.FirebirdClient;
 using FirebirdStudio.Application.Connections;
+using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Core.Connections;
 using FirebirdStudio.Core.Database;
 using FirebirdStudio.Infrastructure.Connections.Provider;
@@ -421,26 +422,62 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         ISqlEditorTransaction? transaction = null)
     {
         if (commands.Count == 0) throw new ArgumentException("A script needs at least one command.", nameof(commands));
+        var hasBoundaries = commands.Any(command => command.Control != SqlScriptTransactionControl.None);
+        if (transaction is not null && hasBoundaries)
+            throw new InvalidOperationException("Use the editor transaction buttons to finish a manual transaction.");
         return transaction is not null
             ? ExecuteCommandsAsync(transaction.ExecuteAsync, cancellationToken)
             : UseAuxiliaryConnectionAsync(session.ProfileId, session,
-                (connection, token) => ExecuteCommandsAsync(connection.ExecuteSqlAsync, token),
+                (connection, token) => ExecuteCommandsAsync(connection.ExecuteSqlAsync, token,
+                    hasBoundaries ? connection.BeginEditorTransaction : null),
                 cancellationToken, cancelOnDisconnect: true);
 
         async Task<SqlExecutionResult> ExecuteCommandsAsync(
             Func<string, IReadOnlyDictionary<string, object?>?, CancellationToken, Task<SqlExecutionResult>> execute,
-            CancellationToken token)
+            CancellationToken token, Func<ISqlEditorTransaction>? beginSegment = null)
         {
+            var empty = new SqlExecutionResult([], [], -1, false, TimeSpan.Zero);
             SqlExecutionResult? last = null;
-            for (var index = 0; index < commands.Count; index++)
+            ISqlEditorTransaction? segment = null;
+            try
             {
-                token.ThrowIfCancellationRequested();
-                await reportProgress(index, null).ConfigureAwait(false);
-                var command = commands[index];
-                last = await execute(command.Sql, command.Parameters, token).ConfigureAwait(false);
-                await reportProgress(index, last).ConfigureAwait(false);
+                for (var index = 0; index < commands.Count; index++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await reportProgress(index, null).ConfigureAwait(false);
+                    var command = commands[index];
+                    if (command.Control == SqlScriptTransactionControl.None)
+                    {
+                        segment ??= beginSegment?.Invoke();
+                        last = segment is not null
+                            ? await segment.ExecuteAsync(command.Sql, command.Parameters, token).ConfigureAwait(false)
+                            : await execute(command.Sql, command.Parameters, token).ConfigureAwait(false);
+                        await reportProgress(index, last).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (segment is not null)
+                        {
+                            await segment.FinishAsync(command.Control == SqlScriptTransactionControl.Commit).ConfigureAwait(false);
+                            await segment.DisposeAsync().ConfigureAwait(false);
+                            segment = null;
+                        }
+                        await reportProgress(index, empty).ConfigureAwait(false);
+                    }
+                }
+                if (segment is not null)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await segment.FinishAsync(commit: true).ConfigureAwait(false);
+                }
+                return last ?? empty;
             }
-            return last!;
+            finally
+            {
+                if (segment is not null)
+                    await segment.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
