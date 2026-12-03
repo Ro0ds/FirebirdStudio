@@ -608,7 +608,14 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                     foreach (var parameter in parameters)
                         AddParameter(command, parameter.Name, parameter.Value);
                     await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                    for (var index = 0; index < reader.FieldCount; index++) columns.Add(reader.GetName(index));
+                    var placeholders = new string?[reader.FieldCount];
+                    for (var index = 0; index < reader.FieldCount; index++)
+                    {
+                        columns.Add(reader.GetName(index));
+                        var typeName = reader.GetDataTypeName(index);
+                        placeholders[index] = typeName.Contains("BLOB", StringComparison.OrdinalIgnoreCase) ? "[BLOB]" :
+                            typeName.Contains("ARRAY", StringComparison.OrdinalIgnoreCase) ? "[ARRAY]" : null;
+                    }
                     var keyOrdinals = primaryKeyColumns.Select(reader.GetOrdinal).ToArray();
                     while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
@@ -620,12 +627,7 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
                         var values = new string[columns.Count];
                         for (var index = 0; index < columns.Count; index++)
-                        {
-                            var typeName = reader.GetDataTypeName(index);
-                            values[index] = typeName.Contains("BLOB", StringComparison.OrdinalIgnoreCase) ? "[BLOB]" :
-                                typeName.Contains("ARRAY", StringComparison.OrdinalIgnoreCase) ? "[ARRAY]" :
-                                FormatSqlValue(reader.GetValue(index));
-                        }
+                            values[index] = placeholders[index] ?? FormatSqlValue(reader.GetValue(index));
                         rows.Add(values);
                         if (hasStableOrder)
                         {
@@ -656,8 +658,20 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                     firstKeyValues, lastKeyValues);
             }
 
-            public async Task<SqlExecutionResult> ExecuteSqlAsync(
-                string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken)
+            public Task<SqlExecutionResult> ExecuteSqlAsync(
+                string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken) =>
+                ExecuteSqlCoreAsync(sql, parameters, 500, null, cancellationToken);
+
+            public Task<SqlExecutionResult> ReadSqlPagesAsync(
+                string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
+                Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
+                CancellationToken cancellationToken) =>
+                ExecuteSqlCoreAsync(sql, parameters, pageSize, continueAfterPage, cancellationToken);
+
+            private async Task<SqlExecutionResult> ExecuteSqlCoreAsync(
+                string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
+                Func<SqlExecutionResult, CancellationToken, Task<bool>>? continueAfterPage,
+                CancellationToken cancellationToken)
             {
                 var stopwatch = Stopwatch.StartNew();
                 await using var transaction = connection.BeginTransaction();
@@ -689,7 +703,8 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
                         if (columns.Count > 0)
                         {
-                            while (rows.Count < 500 && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                            var hasRow = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                            while (hasRow)
                             {
                                 var row = new string[columns.Count];
                                 var sortableRow = new IComparable?[columns.Count];
@@ -729,15 +744,33 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
                                 rows.Add(row);
                                 sortValues.Add(sortableRow);
-                                if (rowTruncated)
+                                if (rowTruncated && continueAfterPage is null)
                                 {
                                     hasMoreRows = true;
                                     break;
                                 }
-                            }
 
-                            if (rows.Count == 500 && !hasMoreRows)
-                                hasMoreRows = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                                hasRow = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                                if (!hasRow || (rows.Count < pageSize && !rowTruncated))
+                                    continue;
+
+                                hasMoreRows = true;
+                                if (continueAfterPage is null)
+                                    break;
+
+                                var page = new SqlExecutionResult(columns, rows, -1, true, stopwatch.Elapsed)
+                                {
+                                    SortValues = sortValues
+                                };
+                                if (!await continueAfterPage(page, cancellationToken).ConfigureAwait(false))
+                                    break;
+
+                                rows = [];
+                                sortValues = [];
+                                resultCharacters = 0;
+                                hasMoreRows = false;
+                                stopwatch.Restart();
+                            }
                         }
 
                         rowsAffected = reader.RecordsAffected;

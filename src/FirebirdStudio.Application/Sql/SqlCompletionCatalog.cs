@@ -52,6 +52,10 @@ public static partial class SqlCompletionCatalog
             @"^\s*(CREATE|ALTER|DROP|RECREATE|COMMENT|GRANT|REVOKE)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    public static bool IsSelect(string sql) =>
+        Regex.IsMatch(RemoveCommentsAndStrings(sql), @"^\s*\(*\s*(SELECT|WITH)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     public static IReadOnlyList<SqlCompletionSuggestion> Build(
         string documentText, int caretOffset, IReadOnlyList<DatabaseMetadataObject> schema)
     {
