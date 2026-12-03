@@ -14,7 +14,6 @@ using Avalonia.Media;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
-using Avalonia.Markup.Xaml;
 using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Core.Connections;
@@ -150,7 +149,7 @@ public sealed partial class MainWindow : Window
     {
         _preferencesStore = preferencesStore;
         _startupPreferences = startupPreferences;
-        AvaloniaXamlLoader.Load(this);
+        InitializeComponent();
 
         var sqlEditor = this.FindControl<AvaloniaEdit.TextEditor>("SqlEditor")!;
         var sqlEditorTab = this.FindControl<TabItem>("SqlEditorTab")!;
