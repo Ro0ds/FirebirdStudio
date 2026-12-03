@@ -1262,6 +1262,8 @@ public sealed partial class MainWindow : Window
             _metadataEmptyText.Text = T("ConnectToBrowse");
         _executeButton.IsEnabled = isConnected && canChange && !_sqlQueueClosed && !_displayedSqlEditor.IsClosing &&
             !_displayedSqlEditor.FinishingTransaction;
+        this.FindControl<MenuItem>("ExecuteIsqlFileMenuItem")!.IsEnabled =
+            canChange && !_sqlQueueClosed && !_displayedSqlEditor.IsClosing && !_displayedSqlEditor.FinishingTransaction;
         _sqlAutocompleteMenuItem.IsEnabled = isConnected;
         UpdateSqlQueue();
         UpdateTransactionActions();
@@ -2082,7 +2084,7 @@ public sealed partial class MainWindow : Window
         if (_sqlQueueClosed || editor.IsClosing || editor.FinishingTransaction || !_sqlEditors.Contains(editor))
             return;
 
-        editor.Pending.AddLast(new QueuedSqlExecution(session, sql, parameterValues)
+        await EnqueueSqlExecutionAsync(editor, new QueuedSqlExecution(session, sql, parameterValues)
         {
             Script = script?.Select(statement =>
             {
@@ -2095,6 +2097,11 @@ public sealed partial class MainWindow : Window
                         StringComparer.OrdinalIgnoreCase) : null, statement.Control);
             }).ToArray()
         });
+    }
+
+    private async Task EnqueueSqlExecutionAsync(SqlEditorState editor, QueuedSqlExecution request)
+    {
+        editor.Pending.AddLast(request);
         if (editor.QueueTask is { IsCompleted: false })
         {
             UpdateSqlQueue();
@@ -2118,7 +2125,8 @@ public sealed partial class MainWindow : Window
     private async Task ExecuteQueuedSqlAsync(SqlEditorState editor, QueuedSqlExecution request)
     {
         var output = GetSqlOutput(editor);
-        var profileId = request.Session.ProfileId;
+        var session = request.Session!;
+        var profileId = session.ProfileId;
         var sql = request.Sql;
         var script = request.Script;
         var manual = editor.ManualTransactions;
@@ -2144,16 +2152,16 @@ public sealed partial class MainWindow : Window
                 throw new InvalidOperationException(T("UseEditorTransactionButtons"));
 
             output.Results.ShowRunning();
-            output.Messages.CurrentStatus.Text = T("ExecutingOnProfile", request.Session.ProfileName);
+            output.Messages.CurrentStatus.Text = T("ExecutingOnProfile", session.ProfileName);
             UpdateActionAvailability();
             measurement?.StartDataRead();
-            var transaction = await GetEditorTransactionAsync(editor, request.Session, cancellationToken);
+            var transaction = await GetEditorTransactionAsync(editor, session, cancellationToken);
             // A provider may block before returning an incomplete task, including
             // while starting a transaction or waiting for the statement result.
             SqlExecutionResult result;
             if (script is not null)
             {
-                result = await Task.Run(() => _sessionManager.ExecuteScriptAsync(request.Session, script,
+                result = await Task.Run(() => _sessionManager.ExecuteScriptAsync(session, script,
                     async (index, commandResult) =>
                     {
                         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -2198,7 +2206,7 @@ public sealed partial class MainWindow : Window
                 result = await Task.Run(() => transaction is not null
                     ? transaction.ExecuteAsync(executionSql, request.Parameters, cancellationToken)
                     : _sessionManager.ExecuteSqlAsync(profileId, executionSql, cancellationToken, request.Parameters,
-                        request.Session, allowParallel: true), cancellationToken);
+                        session, allowParallel: true), cancellationToken);
             }
             measurement?.FinishDataRead();
             succeeded = true;
@@ -2258,7 +2266,7 @@ public sealed partial class MainWindow : Window
             UpdateSqlQueue();
             cancellation.Dispose();
             var entry = new QueryHistoryEntry(
-                DateTimeOffset.UtcNow, profileId, request.Session.ProfileName, sql, succeeded, outcome)
+                DateTimeOffset.UtcNow, profileId, session.ProfileName, sql, succeeded, outcome)
             {
                 Cancelled = cancelled
             };
@@ -2444,6 +2452,7 @@ public sealed partial class MainWindow : Window
             ShowConnectionDialogsOnDoubleClick = changes.ShowConnectionDialogsOnDoubleClick,
             SqlResultPageSize = changes.SqlResultPageSize,
             EnableExperimentalFeatures = changes.EnableExperimentalFeatures,
+            IsqlExecutablePath = changes.IsqlExecutablePath,
             LightThemeColors = changes.Light,
             DarkThemeColors = changes.Dark
         };

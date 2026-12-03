@@ -44,6 +44,14 @@ In automatic mode, each successful command is committed. Enable **Manual transac
 
 An automatic-mode script with `COMMIT [WORK]` or `ROLLBACK [WORK]` groups statements into transactions ending at those commands. A successful script commits its final group. An error or cancellation rolls back the open group and preserves earlier commits. In manual mode, use the toolbar to decide when to finish the transaction.
 
+### Run an original file with Firebird isql
+
+Set the full path to a compatible Firebird **isql** executable under **Settings → Connections**. Select the connection profile, then choose **Query → Execute file with isql** and select a local script. The utility opens its own connection using the selected profile. Disconnect an embedded profile in the Studio before running the file so the native engine can open the database. In particular, a Firebird 2.5 database needs a tool and client that can open its on-disk format.
+
+The command runs in the editor queue, starting in the script folder so relative `INPUT` paths can resolve there. Native output and diagnostic output appear in **Messages**. The Studio reports the native exit code and uses the queue's cancellation action to terminate the process. The utility starts in stop-on-error mode. Its own script directives govern its execution and transactions.
+
+The [internal SQL sample](../../scripts/examples/copan-dipjsai.sql) and [native isql sample](../../scripts/examples/copan-dipjsai-isql.sql) read a bounded sample from `DIPJSAI` on the Copan database. The native sample also uses `SET LIST`, `SET COUNT`, and `SET AUTODDL`.
+
 
 ## SQL autocomplete and table data browsing
 

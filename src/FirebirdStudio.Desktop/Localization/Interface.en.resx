@@ -393,6 +393,17 @@
   <data name="SqlScriptCompletedExplicit" xml:space="preserve"><value>Script completed. Commands executed: {0}.</value></data>
   <data name="SqlScriptCancelledExplicit" xml:space="preserve"><value>Script cancelled. Commands executed: {0} of {1}. Earlier commits remain in effect.</value></data>
   <data name="SqlScriptFailedExplicit" xml:space="preserve"><value>Script stopped near command {0}/{1}, line {2}. Commands executed: {3}. Earlier commits remain in effect.</value></data>
+  <data name="ExecuteIsqlFile" xml:space="preserve"><value>Execute file with isql</value></data>
+  <data name="IsqlExecutable" xml:space="preserve"><value>Firebird isql executable</value></data>
+  <data name="IsqlExecutableRequired" xml:space="preserve"><value>Select the Firebird isql executable in Settings → Connections.</value></data>
+  <data name="IsqlLocalFileRequired" xml:space="preserve"><value>Choose a local script file so isql can open it.</value></data>
+  <data name="IsqlSeparateTransaction" xml:space="preserve"><value>Commit or roll back this tab's transaction before running isql, which opens its own connection.</value></data>
+  <data name="IsqlDisconnectEmbedded" xml:space="preserve"><value>Disconnect the embedded database first. Then select its profile and run the file with isql.</value></data>
+  <data name="IsqlRunningFile" xml:space="preserve"><value>isql is running {0} on {1}.</value></data>
+  <data name="IsqlOutput" xml:space="preserve"><value>isql output</value></data>
+  <data name="IsqlErrorOutput" xml:space="preserve"><value>isql diagnostics</value></data>
+  <data name="IsqlExitCode" xml:space="preserve"><value>isql exited with code {0}. See the diagnostic output in Messages.</value></data>
+  <data name="IsqlCompleted" xml:space="preserve"><value>isql finished successfully.</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Stop reading</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Run connection diagnostics</value></data>
   <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · started at {2:T} · {3}</value></data>

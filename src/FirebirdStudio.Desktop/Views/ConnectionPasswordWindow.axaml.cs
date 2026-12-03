@@ -13,7 +13,7 @@ public sealed partial class ConnectionPasswordWindow : Window
     public ConnectionPasswordWindow(
         string connectionName,
         string? savedPassword = null,
-        string? credentialStoreNotice = null)
+        string? credentialStoreNotice = null, bool allowRememberPassword = true)
     {
         AvaloniaXamlLoader.Load(this);
         this.FindControl<TextBlock>("ConnectionNameText")!.Text = connectionName;
@@ -24,6 +24,7 @@ public sealed partial class ConnectionPasswordWindow : Window
 
         passwordInput.Text = savedPassword ?? string.Empty;
         rememberPassword.IsChecked = savedPassword is not null;
+        rememberPassword.IsVisible = allowRememberPassword;
         statusText.Text = credentialStoreNotice ?? (savedPassword is null
             ? T("EnterUnsavedPassword")
             : T("SavedPasswordLoaded"));

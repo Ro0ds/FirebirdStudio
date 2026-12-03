@@ -38,10 +38,12 @@ public sealed partial class MainWindow
         public bool ShowsMessages { get; set; }
     }
 
-    private sealed class QueuedSqlExecution(ConnectionSessionInfo session, string sql,
+    private sealed class QueuedSqlExecution(ConnectionSessionInfo? session, string sql,
         IReadOnlyDictionary<string, object?>? parameters)
     {
-        public ConnectionSessionInfo Session { get; } = session;
+        public ConnectionSessionInfo? Session { get; } = session;
+        public IsqlFileExecution? Isql { get; init; }
+        public string ProfileName => Isql?.Profile.Name ?? Session!.ProfileName;
         public string Sql { get; } = sql;
         public IReadOnlyDictionary<string, object?>? Parameters { get; } = parameters;
         public IReadOnlyList<SqlScriptCommand>? Script { get; init; }
@@ -125,10 +127,16 @@ public sealed partial class MainWindow
         {
             var request = first.Value;
             editor.Pending.RemoveFirst();
-            if (_pendingConnectionChanges.Contains(request.Session.ProfileId) ||
-                !_sessionManager.GetActiveSessions().Contains(request.Session))
+            if (request.Isql is not null)
             {
-                AddMessage("Warning", T("SqlExecution"), T("QueuedQueryConnectionClosed", request.Session.ProfileName), editor);
+                await ExecuteQueuedIsqlAsync(editor, request);
+                continue;
+            }
+            var session = request.Session!;
+            if (_pendingConnectionChanges.Contains(session.ProfileId) ||
+                !_sessionManager.GetActiveSessions().Contains(session))
+            {
+                AddMessage("Warning", T("SqlExecution"), T("QueuedQueryConnectionClosed", session.ProfileName), editor);
                 continue;
             }
 
@@ -218,7 +226,7 @@ public sealed partial class MainWindow
         var sql = request.Sql[..Math.Min(request.Sql.Length, previewLength)].Replace('\r', ' ').Replace('\n', ' ');
         if (request.Sql.Length > previewLength)
             sql += "…";
-        return new QueryQueueWindow.Row(sql, request.Session.ProfileName, status, !cancelling, () =>
+        return new QueryQueueWindow.Row(sql, request.ProfileName, status, !cancelling, () =>
         {
             if (ReferenceEquals(editor.Running, request))
                 RequestQueryCancellation(editor);

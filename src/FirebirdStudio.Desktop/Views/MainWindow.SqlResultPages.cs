@@ -44,13 +44,14 @@ public sealed partial class MainWindow
         public SqlResultPages(IFirebirdSessionManager manager, QueuedSqlExecution request, string sql, int pageSize,
             ISqlEditorTransaction? transaction = null)
         {
-            ProfileId = request.Session.ProfileId;
+            var session = request.Session!;
+            ProfileId = session.ProfileId;
             _worker = Task.Run(async () =>
             {
                 try
                 {
                     var last = transaction is null
-                        ? await manager.ReadSqlPagesAsync(request.Session, sql, request.Parameters,
+                        ? await manager.ReadSqlPagesAsync(session, sql, request.Parameters,
                             pageSize, PublishPageAsync, _lifetime.Token)
                         : await transaction.ReadPagesAsync(sql, request.Parameters,
                             pageSize, PublishPageAsync, _lifetime.Token);

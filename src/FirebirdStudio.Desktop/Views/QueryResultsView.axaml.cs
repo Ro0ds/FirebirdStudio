@@ -111,6 +111,8 @@ public sealed partial class QueryResultsView : UserControl
 
     internal void ShowFailed() => ShowStatus(Status.Failed, T("ExecutionFailed"));
 
+    internal void ShowExternalCompleted(string summary) => ShowStatus(Status.Completed, summary);
+
     internal void SetPageNavigation(bool canGoBack, bool canAdvance, bool isOpen, bool loading = false)
     {
         ResultPageActions.IsVisible = canGoBack || canAdvance || isOpen;

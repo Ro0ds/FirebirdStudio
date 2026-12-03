@@ -1,0 +1,17 @@
+-- Select the connection for Copan_novo.gdb and choose Execute file with isql.
+SET AUTODDL OFF;
+SET LIST ON;
+SET COUNT ON;
+
+SELECT COUNT(*) AS SAMPLE_SIZE
+FROM (
+    SELECT FIRST 1000 d.ANO
+    FROM DIPJSAI d
+    WHERE d.ANO BETWEEN 2014 AND 2026
+) sample_rows;
+
+SELECT FIRST 10 d.ANO
+FROM DIPJSAI d
+WHERE d.ANO BETWEEN 2014 AND 2026;
+
+ROLLBACK;
