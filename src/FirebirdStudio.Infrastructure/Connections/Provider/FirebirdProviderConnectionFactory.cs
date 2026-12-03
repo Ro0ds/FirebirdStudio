@@ -16,6 +16,38 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
     private sealed class FirebirdProviderConnection(DbConnection connection) : IFirebirdProviderConnection
     {
         private const string SystemTablesFilter = "COALESCE(RDB$SYSTEM_FLAG, 0) <> 0 AND RDB$VIEW_BLR IS NULL";
+        private const string UserObjectsFilter = "COALESCE(RDB$SYSTEM_FLAG, 0) = 0";
+
+        private static readonly (string Kind, string Projection, string Source)[] MetadataCategories =
+        [
+            ("Tables", "TRIM(RDB$RELATION_NAME), 'User table'",
+                "FROM RDB$RELATIONS WHERE " + UserObjectsFilter + " AND RDB$VIEW_BLR IS NULL"),
+            (SystemTablesKind, "TRIM(RDB$RELATION_NAME), 'System table'",
+                "FROM RDB$RELATIONS WHERE " + SystemTablesFilter),
+            ("Views", "TRIM(RDB$RELATION_NAME), 'View'",
+                "FROM RDB$RELATIONS WHERE " + UserObjectsFilter + " AND RDB$VIEW_BLR IS NOT NULL"),
+            ("Procedures", "TRIM(RDB$PROCEDURE_NAME), 'Input parameters: ' || " +
+                "COALESCE(CAST(RDB$PROCEDURE_INPUTS AS VARCHAR(10)), '0') || '; output parameters: ' || " +
+                "COALESCE(CAST(RDB$PROCEDURE_OUTPUTS AS VARCHAR(10)), '0')",
+                "FROM RDB$PROCEDURES WHERE " + UserObjectsFilter),
+            ("Triggers", "TRIM(RDB$TRIGGER_NAME), 'Relation: ' || COALESCE(TRIM(RDB$RELATION_NAME), '(database)') || " +
+                "'; type: ' || COALESCE(CAST(RDB$TRIGGER_TYPE AS VARCHAR(10)), '?') || '; inactive: ' || " +
+                "COALESCE(CAST(RDB$TRIGGER_INACTIVE AS VARCHAR(1)), '?')",
+                "FROM RDB$TRIGGERS WHERE " + UserObjectsFilter),
+            ("Indexes", "TRIM(RDB$INDEX_NAME), 'Relation: ' || COALESCE(TRIM(RDB$RELATION_NAME), '(expression)') || " +
+                "'; segments: ' || COALESCE(CAST(RDB$SEGMENT_COUNT AS VARCHAR(10)), '?') || '; unique: ' || " +
+                "COALESCE(CAST(RDB$UNIQUE_FLAG AS VARCHAR(1)), '0') || '; inactive: ' || " +
+                "COALESCE(CAST(RDB$INDEX_INACTIVE AS VARCHAR(1)), '0')",
+                "FROM RDB$INDICES WHERE " + UserObjectsFilter),
+            ("Domains", "TRIM(RDB$FIELD_NAME), 'Field type: ' || " +
+                "COALESCE(CAST(RDB$FIELD_TYPE AS VARCHAR(10)), '?') || '; length: ' || " +
+                "COALESCE(CAST(RDB$FIELD_LENGTH AS VARCHAR(10)), '?') || '; scale: ' || " +
+                "COALESCE(CAST(RDB$FIELD_SCALE AS VARCHAR(10)), '0')",
+                "FROM RDB$FIELDS WHERE " + UserObjectsFilter)
+        ];
+
+        private static readonly string MetadataCountsSql = string.Join(" UNION ALL ", MetadataCategories.Select(category =>
+            $"SELECT CAST('{category.Kind}' AS VARCHAR(16)), CAST(COUNT(*) AS BIGINT) {category.Source}"));
 
         private DbCommand CreateCommand(string sql, DbTransaction? transaction = null)
         {
@@ -37,52 +69,34 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
         public string ServerVersion => connection.ServerVersion;
 
-        public Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataAsync(CancellationToken cancellationToken)
+        public async Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string[] categories = ["Tables", SystemTablesKind, "Views", "Procedures", "Triggers", "Indexes", "Domains"];
-            IReadOnlyList<DatabaseMetadataObject> result = categories.Select(category =>
-                new DatabaseMetadataObject("Category", category, null,
-                    "Not loaded · select to browse", Array.Empty<DatabaseMetadataObject>())).ToArray();
-            return Task.FromResult(result);
+            var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+            await using var command = CreateCommand(MetadataCountsSql);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                counts.Add(reader.GetString(0), reader.GetInt64(1));
+
+            return MetadataCategories.Select(category =>
+                new DatabaseMetadataObject("Category", category.Kind, null,
+                    "Not loaded · select to browse", Array.Empty<DatabaseMetadataObject>())
+                {
+                    TotalObjectCount = counts[category.Kind]
+                }).ToArray();
         }
 
         public async Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataPageAsync(
             string category, int offset, int pageSize, CancellationToken cancellationToken)
         {
-            var queries = new Dictionary<string, (string Sql, string Kind)>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Tables"] = ("SELECT TRIM(RDB$RELATION_NAME), 'User table' FROM RDB$RELATIONS " +
-                    "WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 AND RDB$VIEW_BLR IS NULL", "Tables"),
-                [SystemTablesKind] = ("SELECT TRIM(RDB$RELATION_NAME), 'System table' FROM RDB$RELATIONS " +
-                    "WHERE " + SystemTablesFilter, SystemTablesKind),
-                ["Views"] = ("SELECT TRIM(RDB$RELATION_NAME), 'View' FROM RDB$RELATIONS " +
-                    "WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 AND RDB$VIEW_BLR IS NOT NULL", "Views"),
-                ["Procedures"] = ("SELECT TRIM(RDB$PROCEDURE_NAME), 'Input parameters: ' || " +
-                    "COALESCE(CAST(RDB$PROCEDURE_INPUTS AS VARCHAR(10)), '0') || '; output parameters: ' || " +
-                    "COALESCE(CAST(RDB$PROCEDURE_OUTPUTS AS VARCHAR(10)), '0') FROM RDB$PROCEDURES " +
-                    "WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0", "Procedures"),
-                ["Triggers"] = ("SELECT TRIM(RDB$TRIGGER_NAME), 'Relation: ' || COALESCE(TRIM(RDB$RELATION_NAME), '(database)') || " +
-                    "'; type: ' || COALESCE(CAST(RDB$TRIGGER_TYPE AS VARCHAR(10)), '?') || '; inactive: ' || " +
-                    "COALESCE(CAST(RDB$TRIGGER_INACTIVE AS VARCHAR(1)), '?') FROM RDB$TRIGGERS " +
-                    "WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0", "Triggers"),
-                ["Indexes"] = ("SELECT TRIM(RDB$INDEX_NAME), 'Relation: ' || COALESCE(TRIM(RDB$RELATION_NAME), '(expression)') || " +
-                    "'; segments: ' || COALESCE(CAST(RDB$SEGMENT_COUNT AS VARCHAR(10)), '?') || '; unique: ' || " +
-                    "COALESCE(CAST(RDB$UNIQUE_FLAG AS VARCHAR(1)), '0') || '; inactive: ' || " +
-                    "COALESCE(CAST(RDB$INDEX_INACTIVE AS VARCHAR(1)), '0') FROM RDB$INDICES " +
-                    "WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0", "Indexes"),
-                ["Domains"] = ("SELECT TRIM(RDB$FIELD_NAME), 'Field type: ' || " +
-                    "COALESCE(CAST(RDB$FIELD_TYPE AS VARCHAR(10)), '?') || '; length: ' || " +
-                    "COALESCE(CAST(RDB$FIELD_LENGTH AS VARCHAR(10)), '?') || '; scale: ' || " +
-                    "COALESCE(CAST(RDB$FIELD_SCALE AS VARCHAR(10)), '0') FROM RDB$FIELDS " +
-                    "WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0", "Domains")
-            };
-            if (!queries.TryGetValue(category, out var definition))
+            var definition = MetadataCategories.FirstOrDefault(
+                item => string.Equals(item.Kind, category, StringComparison.OrdinalIgnoreCase));
+            if (definition.Kind is null)
                 return Array.Empty<DatabaseMetadataObject>();
 
             var firstRow = checked(offset + 1);
             var lastRow = checked(offset + pageSize + 1);
-            var sql = definition.Sql + $" ORDER BY 1 ROWS {firstRow} TO {lastRow}";
+            var sql = $"SELECT {definition.Projection} {definition.Source} ORDER BY 1 ROWS {firstRow} TO {lastRow}";
             var result = new List<DatabaseMetadataObject>(pageSize + 1);
             await using var command = CreateCommand(sql);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -594,7 +608,14 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                     foreach (var parameter in parameters)
                         AddParameter(command, parameter.Name, parameter.Value);
                     await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                    for (var index = 0; index < reader.FieldCount; index++) columns.Add(reader.GetName(index));
+                    var placeholders = new string?[reader.FieldCount];
+                    for (var index = 0; index < reader.FieldCount; index++)
+                    {
+                        columns.Add(reader.GetName(index));
+                        var typeName = reader.GetDataTypeName(index);
+                        placeholders[index] = typeName.Contains("BLOB", StringComparison.OrdinalIgnoreCase) ? "[BLOB]" :
+                            typeName.Contains("ARRAY", StringComparison.OrdinalIgnoreCase) ? "[ARRAY]" : null;
+                    }
                     var keyOrdinals = primaryKeyColumns.Select(reader.GetOrdinal).ToArray();
                     while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
@@ -606,12 +627,7 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
                         var values = new string[columns.Count];
                         for (var index = 0; index < columns.Count; index++)
-                        {
-                            var typeName = reader.GetDataTypeName(index);
-                            values[index] = typeName.Contains("BLOB", StringComparison.OrdinalIgnoreCase) ? "[BLOB]" :
-                                typeName.Contains("ARRAY", StringComparison.OrdinalIgnoreCase) ? "[ARRAY]" :
-                                FormatSqlValue(reader.GetValue(index));
-                        }
+                            values[index] = placeholders[index] ?? FormatSqlValue(reader.GetValue(index));
                         rows.Add(values);
                         if (hasStableOrder)
                         {
@@ -642,8 +658,20 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                     firstKeyValues, lastKeyValues);
             }
 
-            public async Task<SqlExecutionResult> ExecuteSqlAsync(
-                string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken)
+            public Task<SqlExecutionResult> ExecuteSqlAsync(
+                string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken) =>
+                ExecuteSqlCoreAsync(sql, parameters, 500, null, cancellationToken);
+
+            public Task<SqlExecutionResult> ReadSqlPagesAsync(
+                string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
+                Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
+                CancellationToken cancellationToken) =>
+                ExecuteSqlCoreAsync(sql, parameters, pageSize, continueAfterPage, cancellationToken);
+
+            private async Task<SqlExecutionResult> ExecuteSqlCoreAsync(
+                string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
+                Func<SqlExecutionResult, CancellationToken, Task<bool>>? continueAfterPage,
+                CancellationToken cancellationToken)
             {
                 var stopwatch = Stopwatch.StartNew();
                 await using var transaction = connection.BeginTransaction();
@@ -675,7 +703,8 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
                         if (columns.Count > 0)
                         {
-                            while (rows.Count < 500 && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                            var hasRow = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                            while (hasRow)
                             {
                                 var row = new string[columns.Count];
                                 var sortableRow = new IComparable?[columns.Count];
@@ -715,15 +744,33 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
                                 rows.Add(row);
                                 sortValues.Add(sortableRow);
-                                if (rowTruncated)
+                                if (rowTruncated && continueAfterPage is null)
                                 {
                                     hasMoreRows = true;
                                     break;
                                 }
-                            }
 
-                            if (rows.Count == 500 && !hasMoreRows)
-                                hasMoreRows = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                                hasRow = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                                if (!hasRow || (rows.Count < pageSize && !rowTruncated))
+                                    continue;
+
+                                hasMoreRows = true;
+                                if (continueAfterPage is null)
+                                    break;
+
+                                var page = new SqlExecutionResult(columns, rows, -1, true, stopwatch.Elapsed)
+                                {
+                                    SortValues = sortValues
+                                };
+                                if (!await continueAfterPage(page, cancellationToken).ConfigureAwait(false))
+                                    break;
+
+                                rows = [];
+                                sortValues = [];
+                                resultCharacters = 0;
+                                hasMoreRows = false;
+                                stopwatch.Restart();
+                            }
                         }
 
                         rowsAffected = reader.RecordsAffected;

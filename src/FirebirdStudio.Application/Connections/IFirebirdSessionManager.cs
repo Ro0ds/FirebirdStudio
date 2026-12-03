@@ -82,5 +82,12 @@ public interface IFirebirdSessionManager
         Guid profileId,
         string sql,
         CancellationToken cancellationToken = default,
-        IReadOnlyDictionary<string, object?>? parameters = null);
+        IReadOnlyDictionary<string, object?>? parameters = null,
+        ConnectionSessionInfo? expectedSession = null,
+        bool allowParallel = false);
+
+    Task<SqlExecutionResult> ReadSqlPagesAsync(
+        ConnectionSessionInfo session, string sql, IReadOnlyDictionary<string, object?>? parameters,
+        int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
+        CancellationToken cancellationToken);
 }

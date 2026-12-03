@@ -1,70 +1,99 @@
-name: Publish Windows release
+name: Publish desktop release
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: publish-windows-release
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Build and publish Windows x64 packages
-    runs-on: windows-latest
+  validate-release:
+    name: Validate release ref and version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - name: Require the main branch
-        shell: pwsh
         run: |
-          if ($env:GITHUB_REF -cne 'refs/heads/main') {
-            throw "Select the main branch to publish a stable release. Selected ref: $env:GITHUB_REF"
-          }
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Select the main branch to publish a stable release. Selected ref: $GITHUB_REF" >&2
+            exit 1
+          fi
 
       - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up .NET 10 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
+        uses: actions/checkout@v6
 
       - name: Validate release version and tag
         id: version
-        shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $version = (Get-Content -Path "VERSION" -Raw).Trim()
+          version=$(tr -d '\r\n' < VERSION)
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "VERSION must contain a valid SemVer version without a leading v." >&2
+            exit 1
+          fi
 
-          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') {
-              throw "VERSION must contain a valid SemVer version without a leading 'v'. Found: '$version'"
-          }
+          existing_tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [[ -n "$existing_tag" ]]; then
+            echo "Tag v$version already exists. Update VERSION before publishing another release." >&2
+            exit 1
+          fi
 
-          $tag = "v$version"
-          $existingTag = git ls-remote --tags origin "refs/tags/$tag"
-          if ($LASTEXITCODE -ne 0) {
-              throw "Could not check whether tag '$tag' already exists."
-          }
-          if ($existingTag) {
-              throw "Tag '$tag' already exists. Update VERSION before publishing another release."
-          }
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
-          "version=$version" >> $env:GITHUB_OUTPUT
+  package-linux:
+    name: Linux x64
+    needs: validate-release
+    uses: ./.github/workflows/package-linux.yml
+
+  publish:
+    name: Package Windows x64 and publish release
+    needs: [validate-release, package-linux]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
 
       - name: Build and package Windows release
         shell: pwsh
         run: ./scripts/publish-windows.ps1
 
+      - name: Download Linux package
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-x64-package
+          path: releases
+
+      - name: Add Linux package checksum
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = "FirebirdStudio-${env:RELEASE_VERSION}-linux-x64-self-contained.tar.gz"
+          $hash = (Get-FileHash -LiteralPath "releases/$archive" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -LiteralPath "releases/checksums.txt" -Value "$hash  $archive" -Encoding utf8
+
       - name: Create GitHub Release and upload packages
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version }}
+          tag_name: v${{ needs.validate-release.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: FirebirdStudio v${{ steps.version.outputs.version }}
+          name: FirebirdStudio v${{ needs.validate-release.outputs.version }}
           generate_release_notes: true
           draft: false
           prerelease: false
@@ -72,6 +101,7 @@ jobs:
           overwrite_files: false
           fail_on_unmatched_files: true
           files: |
-            releases/FirebirdStudio-${{ steps.version.outputs.version }}-win-x64-*.zip
+            releases/FirebirdStudio-${{ needs.validate-release.outputs.version }}-win-x64-*.zip
+            releases/FirebirdStudio-${{ needs.validate-release.outputs.version }}-linux-x64-self-contained.tar.gz
             releases/checksums.txt
             releases/release-manifest.json

@@ -110,6 +110,10 @@
   <data name="Dialect3" xml:space="preserve"><value>Dialeto 3</value></data>
   <data name="DisableGarbageCollection" xml:space="preserve"><value>Desativar a coleta de lixo nesta conexão</value></data>
   <data name="Disconnect" xml:space="preserve"><value>Desconectar</value></data>
+  <data name="ConfirmDisconnectConnection" xml:space="preserve"><value>Deseja desconectar de “{0}”?</value></data>
+  <data name="Connections" xml:space="preserve"><value>Conexões</value></data>
+  <data name="ShowConnectionDialogsOnDoubleClick" xml:space="preserve"><value>Sempre mostrar diálogos ao clicar duas vezes</value></data>
+  <data name="ShowConnectionDialogsOnDoubleClickHint" xml:space="preserve"><value>Solicita a senha ao conectar e pede confirmação ao desconectar. Com a opção desmarcada, a senha só é solicitada quando não há uma senha salva disponível.</value></data>
   <data name="DisconnectBeforeRemoving" xml:space="preserve"><value>Desconecte este perfil antes de removê-lo.</value></data>
   <data name="DisconnectFromDatabase" xml:space="preserve"><value>Desconectar do banco de dados</value></data>
   <data name="DisconnectSelected" xml:space="preserve"><value>Desconectar do banco selecionado</value></data>
@@ -301,6 +305,13 @@
   <data name="PartialPreviewHelp" xml:space="preserve"><value>A consulta ultrapassou o limite de linhas ou dados desta prévia.</value></data>
   <data name="PasswordRemoved" xml:space="preserve"><value>Conectado. A senha anterior foi removida do cofre de credenciais do sistema.</value></data>
   <data name="PasswordSaved" xml:space="preserve"><value>Conectado. Senha salva no cofre de credenciais do sistema.</value></data>
+  <data name="Performance" xml:space="preserve"><value>Desempenho</value></data>
+  <data name="PerformanceInitialMetadata" xml:space="preserve"><value>Carga inicial do catálogo · {0:N0} categorias · {1:N0} ms nas contagens</value></data>
+  <data name="PerformanceMetadataPage" xml:space="preserve"><value>Página do catálogo · {0} · deslocamento {1:N0} · {2:N0} objetos</value></data>
+  <data name="PerformanceMetadataSearch" xml:space="preserve"><value>Busca no catálogo · {0} · {1:N0} resultados</value></data>
+  <data name="PerformanceSample" xml:space="preserve"><value>{0}&#10;Total {1:N0} ms · Espera pelos dados {2:N0} ms · Interface e outras etapas {3:N0} ms&#10;Memória residente {4:N1} → {5:N1} MiB · pico amostrado {6:N1} MiB&#10;Maior atraso estimado da interface {7:N0} ms</value></data>
+  <data name="PerformanceSqlResults" xml:space="preserve"><value>Resultados SQL · {0:N0} linhas × {1:N0} colunas</value></data>
+  <data name="PerformanceTableDataPage" xml:space="preserve"><value>Página de dados · deslocamento {0:N0} · {1:N0} linhas × {2:N0} colunas</value></data>
   <data name="PickFirebirdDatabase" xml:space="preserve"><value>Selecionar um banco Firebird</value></data>
   <data name="Position" xml:space="preserve"><value>Posição</value></data>
   <data name="PreparingCategories" xml:space="preserve"><value>Preparando as categorias de objetos de '{0}'…</value></data>
@@ -351,7 +362,24 @@
   <data name="RowsReturned" xml:space="preserve"><value>{0:N0} linhas retornadas</value></data>
   <data name="RowsReturnedInTime" xml:space="preserve"><value>Linhas retornadas: {0} em {1:N0} ms</value></data>
   <data name="RowsShown" xml:space="preserve"><value>{0:N0} linhas exibidas</value></data>
+  <data name="SqlResultPageSize" xml:space="preserve"><value>Linhas por página no editor SQL</value></data>
+  <data name="EnableExperimentalFeatures" xml:space="preserve"><value>Habilitar funções experimentais</value></data>
+  <data name="ExperimentalFeaturesHint" xml:space="preserve"><value>Ativa a grade otimizada experimental nos resultados SQL e na aba Dados.</value></data>
+  <data name="SqlResultRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0} · mais disponíveis</value></data>
+  <data name="SqlResultFinalRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0} · {1:N0} no total</value></data>
+  <data name="StopResultPaging" xml:space="preserve"><value>Encerrar leitura</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Testar conexão</value></data>
+  <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · início às {2:T} · {3}</value></data>
+  <data name="SqlQueue" xml:space="preserve"><value>Filas SQL</value></data>
+  <data name="QueryQueueSummary" xml:space="preserve"><value>SQL · Ativas {0:N0} · Pendentes {1:N0}</value></data>
+  <data name="StopAllQueues" xml:space="preserve"><value>Parar todas as filas</value></data>
+  <data name="StopTabQueue" xml:space="preserve"><value>Parar fila da aba</value></data>
+  <data name="EmptyQueryQueue" xml:space="preserve"><value>Sem consultas ativas ou pendentes.</value></data>
+  <data name="QueueRunning" xml:space="preserve"><value>Executando</value></data>
+  <data name="QueuePending" xml:space="preserve"><value>Pendente</value></data>
+  <data name="QueueCancelling" xml:space="preserve"><value>Cancelando</value></data>
+  <data name="ConfirmCloseEditorWithQueries" xml:space="preserve"><value>Fechar '{0}' cancela a consulta em execução, limpa a fila da aba e exclui seu conteúdo salvo. Fechar o editor?</value></data>
+  <data name="QueuedQueryConnectionClosed" xml:space="preserve"><value>Uma consulta da fila foi descartada porque a sessão em '{0}' está sendo encerrada ou mudou.</value></data>
   <data name="RunningQuery" xml:space="preserve"><value>Executando consulta…</value></data>
   <data name="Save" xml:space="preserve"><value>Salvar</value></data>
   <data name="SaveProfile" xml:space="preserve"><value>Salvar perfil</value></data>

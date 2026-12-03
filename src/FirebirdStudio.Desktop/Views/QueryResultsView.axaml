@@ -5,7 +5,7 @@
   <Grid RowDefinitions="Auto,*" MinHeight="0">
     <Border Padding="8,3" BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1"
             Background="{DynamicResource StudioSurfaceBrush}">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
         <TextBlock x:Name="ResultsSummary" Classes="panel-title" VerticalAlignment="Center"
                    TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}" />
         <TextBlock Grid.Column="1" x:Name="ResultsElapsed" Classes="secondary" IsVisible="False"
@@ -34,9 +34,13 @@
                 AutomationProperties.Name="{loc:StudioText ClearResults}" ToolTip.Tip="{loc:StudioText ClearResults}">
           <PathIcon Classes="action-icon" Data="{StaticResource ActionClearIcon}" />
         </Button>
+        <StackPanel Grid.Column="6" x:Name="ResultPageActions" Orientation="Horizontal" Spacing="3" IsVisible="False">
+          <Button x:Name="NextResultPageButton" Classes="action compact" Content="{loc:StudioText Next}" />
+          <Button x:Name="StopResultPagingButton" Classes="action compact" Content="{loc:StudioText StopResultPaging}" />
+        </StackPanel>
       </Grid>
     </Border>
-    <Grid Grid.Row="1" Background="{DynamicResource StudioSurfaceBrush}">
+    <Grid Grid.Row="1" x:Name="ResultsGridHost" Background="{DynamicResource StudioSurfaceBrush}">
       <TableView x:Name="QueryResultsGrid" x:CompileBindings="False" SelectionMode="Single" CanUserResizeColumns="True"
                  AutomationProperties.Name="{loc:StudioText QueryResults}" IsVisible="False">
         <TableView.Styles>
@@ -68,8 +72,6 @@
       <TextBlock x:Name="ResultsHint" Classes="secondary" Text="{loc:StudioText QueryResultsHint}"
                  HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                  TextWrapping="Wrap" Margin="10" />
-      <ProgressBar x:Name="ResultsProgress" Width="100" Height="4" IsIndeterminate="True" IsVisible="False"
-                   HorizontalAlignment="Center" VerticalAlignment="Center" />
     </Grid>
   </Grid>
 </UserControl>

@@ -50,17 +50,15 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, CancellationTokenSource> _metadataPageCancellations = new(StringComparer.OrdinalIgnoreCase);
     private int _metadataLoadGeneration;
     private readonly ObservableCollection<QueryHistoryEntry> _queryHistory = [];
-    private CancellationTokenSource? _queryExecutionCancellation;
+    private bool _sqlQueueClosed;
     private CancellationTokenSource? _recoverySaveCancellation;
     private Task _recoverySaveTask = Task.CompletedTask;
     private CancellationTokenSource? _footerNotificationCancellation;
-    private readonly ObservableCollection<StudioMessageEntry> _messages = [];
     private readonly MenuItem _connectionContextEditItem;
     private readonly MenuItem _connectionContextConnectItem;
     private readonly MenuItem _connectionContextDisconnectItem;
     private readonly MenuItem _connectionContextDeleteItem;
     private bool _isRestoringEditors;
-    private bool _isQueryExecuting;
     private readonly HashSet<string> _loadingMetadataCategories = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _metadataNextOffsets = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _metadataCategoriesWithMore = new(StringComparer.OrdinalIgnoreCase);
@@ -75,6 +73,8 @@ public sealed partial class MainWindow : Window
     private CompletionWindow? _completionWindow;
     private int _currentTableDataOffset;
     private DatabaseTableDataPage? _currentTableDataPage;
+    private int _tableDataRevision;
+    private ExperimentalResultsGrid? _experimentalTableDataGrid;
     private readonly ListBox _connectionsList;
     private readonly Button _editSelectedConnectionButton;
     private readonly Button _connectionSessionButton;
@@ -93,12 +93,10 @@ public sealed partial class MainWindow : Window
     private readonly Button _executeQueryAction;
     private readonly MenuItem _sqlAutocompleteMenuItem;
     private readonly MenuItem _cancelQueryButton;
+    private readonly MenuItem _queryQueueMenuItem;
     private readonly QueryHistoryView _dockedQueryHistory;
     private readonly QueryHistoryView _tabbedQueryHistory;
-    private readonly QueryResultsView _queryResults;
     private readonly TabControl _editorTabs;
-    private sealed record SqlEditorState(TabItem Tab, AvaloniaEdit.TextEditor Editor);
-
     private readonly List<SqlEditorState> _sqlEditors = [];
     private TabItem? _lastActiveSqlTab;
     private readonly List<AvaloniaEdit.TextEditor> _readOnlySqlEditors = [];
@@ -107,6 +105,7 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock _tableDetailsTitle;
     private readonly TableView _tableFieldsGrid;
     private readonly TableView _tableDataGrid;
+    private readonly Grid _tableDataGridHost;
     private readonly Button _previousTableDataPageButton;
     private readonly Button _nextTableDataPageButton;
     private readonly TextBlock _tableDataPageStatus;
@@ -127,12 +126,16 @@ public sealed partial class MainWindow : Window
     private readonly MenuItem _removeButton;
     private readonly MenuItem _connectButton;
     private readonly MenuItem _disconnectButton;
-    private readonly TextBlock _statusText;
-    private readonly MessagesView _messagesView;
+    private TextBlock _statusText => _messagesView.CurrentStatus;
+    private MessagesView _messagesView => GetSqlOutput(_displayedSqlEditor).Messages;
     private readonly TabControl _resultsMessagesTabs;
     private readonly TabItem _resultsTab;
     private readonly TabItem _messagesTab;
     private readonly TextBlock _footerNotificationText;
+    private readonly TextBlock _queryExecutionStatusText;
+    private readonly Button _queryQueueButton;
+    private readonly TranslateTransform _queryActivityMotion = new();
+    private readonly double _queryActivityTravel;
     private readonly TextBlock _connectionStateText;
     private readonly Version _currentVersion;
     private string? _currentTableDetailsName;
@@ -203,14 +206,20 @@ public sealed partial class MainWindow : Window
         _cancelQueryButton = this.FindControl<MenuItem>("CancelQueryMenuItem")!;
         _dockedQueryHistory = this.FindControl<QueryHistoryView>("DockedQueryHistory")!;
         _tabbedQueryHistory = this.FindControl<QueryHistoryView>("TabbedQueryHistory")!;
-        _queryResults = this.FindControl<QueryResultsView>("QueryResults")!;
         _editorTabs = this.FindControl<TabControl>("EditorTabs")!;
         _addSqlEditorTab = this.FindControl<TabItem>("AddSqlEditorTab")!;
         _editorTabs.SelectionChanged += (_, e) =>
         {
             if (ReferenceEquals(e.Source, _editorTabs) && _editorTabs.SelectedItem is TabItem selected &&
-                _sqlEditors.Any(item => ReferenceEquals(item.Tab, selected)))
+                _sqlEditors.FirstOrDefault(item => ReferenceEquals(item.Tab, selected)) is { } editor)
+            {
                 _lastActiveSqlTab = selected;
+                if (_displayedSqlEditor is not null)
+                {
+                    ShowSqlOutput(editor);
+                    UpdateActionAvailability();
+                }
+            }
 
             if (!_isRestoringEditors && !ReferenceEquals(_editorTabs.SelectedItem, _addSqlEditorTab))
                 ScheduleSqlEditorRecoverySave(showNotification: false);
@@ -226,6 +235,7 @@ public sealed partial class MainWindow : Window
         _tableDetailsTitle = this.FindControl<TextBlock>("TableDetailsTitle")!;
         _tableFieldsGrid = this.FindControl<TableView>("TableFieldsGrid")!;
         _tableDataGrid = this.FindControl<TableView>("TableDataGrid")!;
+        _tableDataGridHost = this.FindControl<Grid>("TableDataGridHost")!;
         _previousTableDataPageButton = this.FindControl<Button>("PreviousTableDataPageButton")!;
         _nextTableDataPageButton = this.FindControl<Button>("NextTableDataPageButton")!;
         _tableDataPageStatus = this.FindControl<TextBlock>("TableDataPageStatus")!;
@@ -247,24 +257,25 @@ public sealed partial class MainWindow : Window
         _removeButton = this.FindControl<MenuItem>("RemoveConnectionMenuItem")!;
         _connectButton = this.FindControl<MenuItem>("ConnectMenuItem")!;
         _disconnectButton = this.FindControl<MenuItem>("DisconnectMenuItem")!;
-        _messagesView = this.FindControl<MessagesView>("Messages")!;
-        _statusText = _messagesView.CurrentStatus;
-        this.FindControl<TextBlock>("WorkspaceStatusText")!
-            .Bind(TextBlock.TextProperty, _statusText.GetObservable(TextBlock.TextProperty));
-        _messagesView.BindEntries(_messages);
         _resultsMessagesTabs = this.FindControl<TabControl>("ResultsMessagesTabs")!;
         _resultsTab = this.FindControl<TabItem>("ResultsTab")!;
         _messagesTab = this.FindControl<TabItem>("MessagesTab")!;
-        _messagesView.ClearRequested += (_, _) => ClearMessages();
-        _messagesView.CopyDetailsRequested += async details =>
-            await CopyToClipboardAsync(details, T("CopyingMessageDetails"), T("MessageDetailsCopied"));
-        _queryResults.ClearRequested += (_, _) => ClearResults();
-        _queryResults.CopyRowRequested += async row =>
-            await CopyToClipboardAsync(row, T("CopyingResultRow"), T("ResultRowCopied"));
+        _sqlResultsHost = this.FindControl<Grid>("SqlResultsHost")!;
+        _sqlMessagesHost = this.FindControl<Grid>("SqlMessagesHost")!;
+        ShowSqlOutput(_sqlEditors[0]);
         var toggleConnectionDisplayButton = this.FindControl<Button>("ToggleConnectionDisplayButton")!;
         toggleConnectionDisplayButton.Click += async (_, _) =>
             await SetConnectionDisplayModeAsync(_preferences.ConnectionDisplayMode == "Detailed" ? "Minimal" : "Detailed");
         _footerNotificationText = this.FindControl<TextBlock>("FooterNotificationText")!;
+        _queryExecutionStatusText = this.FindControl<TextBlock>("QueryExecutionStatusText")!;
+        _queryQueueButton = this.FindControl<Button>("QueryQueueButton")!;
+        _queryQueueMenuItem = this.FindControl<MenuItem>("QueryQueueMenuItem")!;
+        var queryActivityMarker = this.FindControl<Border>("QueryActivityMarker")!;
+        queryActivityMarker.RenderTransform = _queryActivityMotion;
+        _queryActivityTravel = this.FindControl<Border>("QueryActivityTrack")!.Width - queryActivityMarker.Width;
+        _queryQueueButton.Click += async (_, _) => await ShowQueryQueueAsync();
+        _queryQueueMenuItem.Click += async (_, _) => await ShowQueryQueueAsync();
+        _queryProgressTimer.Tick += (_, _) => UpdateSqlProgress();
         _connectionStateText = this.FindControl<TextBlock>("ConnectionStateText")!;
         _currentVersion = GitHubReleaseChecker.NormalizeVersion(
             typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 1, 0));
@@ -348,6 +359,7 @@ public sealed partial class MainWindow : Window
             ApplyTheme();
             ApplyConnectionDisplayMode();
             ApplyExecuteSqlShortcut();
+            ApplyExperimentalGridPreference();
             SetHistoryDockMode(true);
         }
         catch (Exception exception)
@@ -709,7 +721,7 @@ public sealed partial class MainWindow : Window
 
     private void StartExternalUpdater(DownloadedUpdate update)
     {
-        if (_isQueryExecuting)
+        if (HasSqlWork)
             throw new InvalidOperationException(T("WaitToInstallUpdate"));
 
         var installDirectory = Path.GetFullPath(AppContext.BaseDirectory);
@@ -918,11 +930,14 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task<bool> ConfirmDeleteConnectionAsync(ConnectionProfile profile)
+    private Task<bool> ConfirmDeleteConnectionAsync(ConnectionProfile profile) =>
+        ConfirmConnectionActionAsync(T("DeleteConnection"), T("ConfirmDeleteConnection", profile.Name), T("Delete"));
+
+    private Task<bool> ConfirmConnectionActionAsync(string title, string message, string action)
     {
         var confirmation = new Window
         {
-            Title = T("DeleteConnection"),
+            Title = title,
             Width = 420,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -939,7 +954,7 @@ public sealed partial class MainWindow : Window
             {
                 new TextBlock
                 {
-                    Text = T("ConfirmDeleteConnection", profile.Name),
+                    Text = message,
                     TextWrapping = TextWrapping.Wrap
                 },
                 new StackPanel
@@ -950,13 +965,13 @@ public sealed partial class MainWindow : Window
                     Children =
                     {
                         CreateDialogButton(T("Cancel"), () => CloseConfirmation(false)),
-                        CreateDialogButton(T("Delete"), () => CloseConfirmation(true))
+                        CreateDialogButton(action, () => CloseConfirmation(true))
                     }
                 }
             }
         };
 
-        return await confirmation.ShowDialog<bool>(this);
+        return confirmation.ShowDialog<bool>(this);
     }
 
     private static Button CreateDialogButton(string text, Action onClick)
@@ -989,8 +1004,18 @@ public sealed partial class MainWindow : Window
 
     private async void OnConnectionsDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (SelectedConnection is { } profile)
-            await ConnectProfileAsync(profile);
+        if (e.Source is not Visual source)
+            return;
+
+        var item = source as ListBoxItem ?? source.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault();
+        if (item?.DataContext is not ConnectionListItem row)
+            return;
+
+        e.Handled = true;
+        if (row.IsConnected)
+            await DisconnectProfileAsync(row.Profile, fromDoubleClick: true);
+        else
+            await ConnectProfileAsync(row.Profile, promptForPassword: _preferences.ShowConnectionDialogsOnDoubleClick);
     }
 
     private async void OnConnectionsKeyDown(object? sender, KeyEventArgs e)
@@ -1013,7 +1038,7 @@ public sealed partial class MainWindow : Window
             await ConnectProfileAsync(profile);
     }
 
-    private async Task ConnectProfileAsync(ConnectionProfile profile)
+    private async Task ConnectProfileAsync(ConnectionProfile profile, bool promptForPassword = true)
     {
         if (_sessionManager.GetActiveSessions().Any(session => session.ProfileId == profile.Id))
         {
@@ -1027,7 +1052,7 @@ public sealed partial class MainWindow : Window
         UpdateActionAvailability();
         try
         {
-            await OpenConnectionAsync(profile);
+            await OpenConnectionAsync(profile, promptForPassword);
         }
         finally
         {
@@ -1036,7 +1061,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task OpenConnectionAsync(ConnectionProfile profile)
+    private async Task OpenConnectionAsync(ConnectionProfile profile, bool promptForPassword)
     {
         string? savedPassword = null;
         string? credentialStoreNotice = null;
@@ -1050,13 +1075,17 @@ public sealed partial class MainWindow : Window
             ReportError(T("AccessingCredentialStore"), exception);
         }
 
-        var passwordPrompt = new ConnectionPasswordWindow(profile.Name, savedPassword, credentialStoreNotice);
-        await passwordPrompt.ShowDialog(this);
-        if (passwordPrompt.Password is not { } password)
+        ConnectionPasswordWindow? passwordPrompt = null;
+        var password = savedPassword;
+        if (promptForPassword || string.IsNullOrEmpty(password))
         {
-            savedPassword = null;
-            return;
+            passwordPrompt = new ConnectionPasswordWindow(profile.Name, savedPassword, credentialStoreNotice);
+            await passwordPrompt.ShowDialog(this);
+            password = passwordPrompt.Password;
         }
+
+        if (password is null)
+            return;
 
         _statusText.Text = T("ConnectingToProfile", profile.Name);
         try
@@ -1082,6 +1111,9 @@ public sealed partial class MainWindow : Window
                     AddMessage("Information", T("DatabaseMetadata"), T("LoadingFirstMetadata"));
                     await RefreshMetadataAsync(profile);
                 }
+
+                if (passwordPrompt is null)
+                    return;
 
                 try
                 {
@@ -1120,7 +1152,7 @@ public sealed partial class MainWindow : Window
             password = string.Empty;
             savedPassword = null;
             credentialStoreNotice = null;
-            passwordPrompt.ClearCapturedPassword();
+            passwordPrompt?.ClearCapturedPassword();
         }
     }
 
@@ -1130,20 +1162,32 @@ public sealed partial class MainWindow : Window
             await DisconnectProfileAsync(profile);
     }
 
-    private async Task DisconnectProfileAsync(ConnectionProfile profile)
+    private async Task DisconnectProfileAsync(ConnectionProfile profile, bool fromDoubleClick = false)
     {
         if (!_pendingConnectionChanges.Add(profile.Id))
             return;
 
-        if (SelectedConnection?.Id == profile.Id)
-        {
-            CancelMetadataLoading();
-            _metadataSearchCancellation?.Cancel();
-        }
-
         UpdateActionAvailability();
         try
         {
+            if (fromDoubleClick)
+            {
+                if (_preferences.ShowConnectionDialogsOnDoubleClick &&
+                    !await ConfirmConnectionActionAsync(T("Disconnect"), T("ConfirmDisconnectConnection", profile.Name), T("Disconnect")))
+                    return;
+
+                if (!await SaveSqlEditorRecoveryNowAsync(confirmation: null))
+                    return;
+            }
+
+            if (SelectedConnection?.Id == profile.Id)
+            {
+                CancelMetadataLoading();
+                _metadataSearchCancellation?.Cancel();
+            }
+
+            await Task.WhenAll(_sqlEditors.Where(editor => editor.Pages?.ProfileId == profile.Id)
+                .Select(CloseSqlResultPagesAsync));
             await _sessionManager.DisconnectAsync(profile.Id);
             if (SelectedConnection?.Id == profile.Id)
             {
@@ -1152,6 +1196,7 @@ public sealed partial class MainWindow : Window
                 _metadataObjects.Clear();
                 _currentTableDetailsName = null;
                 _tableDetailsTab.IsVisible = false;
+                ResetTableData();
             }
             _statusText.Text = T("DisconnectedFromProfile", profile.Name);
             ReportInformation(T("DatabaseConnection"), _statusText.Text);
@@ -1174,11 +1219,8 @@ public sealed partial class MainWindow : Window
         _metadataObjects.Clear();
         _completionWindow?.Close();
         _currentTableDetailsName = null;
-        _currentTableDataPage = null;
         _tableDetailsTab.IsVisible = false;
-        _previousTableDataPageButton.IsEnabled = false;
-        _nextTableDataPageButton.IsEnabled = false;
-        _tableDataPageStatus.Text = T("NoRowsLoaded");
+        ResetTableData();
         UpdateActionAvailability();
 
         if (_connectionsList.SelectedItem is ConnectionListItem { IsConnected: true } row)
@@ -1217,9 +1259,9 @@ public sealed partial class MainWindow : Window
         _metadataConnectionText.Text = isConnected ? selected?.Name : null;
         if (!isConnected)
             _metadataEmptyText.Text = T("ConnectToBrowse");
-        _executeButton.IsEnabled = isConnected && !_isQueryExecuting;
+        _executeButton.IsEnabled = isConnected && canChange && !_sqlQueueClosed && !_displayedSqlEditor.IsClosing;
         _sqlAutocompleteMenuItem.IsEnabled = isConnected;
-        _cancelQueryButton.IsEnabled = _isQueryExecuting;
+        UpdateSqlQueue();
         UpdateMetadataReorderAvailability();
 
         _connectionStateText.Text = (selected, selectedSession) switch
@@ -1251,6 +1293,7 @@ public sealed partial class MainWindow : Window
         if (SelectedConnection?.Id != profile.Id)
             return;
 
+        using var measurement = PerformanceMeasurement.Start();
         CancelMetadataLoading();
         var metadataCancellation = new CancellationTokenSource();
         _metadataLoadingCancellation = metadataCancellation;
@@ -1263,9 +1306,12 @@ public sealed partial class MainWindow : Window
         {
             // Keep provider work off the UI thread as some provider operations may perform
             // synchronous work before their asynchronous I/O completes.
+            measurement?.StartDataRead();
             var categories = await Task.Run(
                 () => _sessionManager.GetMetadataAsync(profile.Id, metadataCancellation.Token),
                 metadataCancellation.Token);
+            measurement?.FinishDataRead();
+            var countElapsed = measurement?.DataElapsed;
             if (metadataCancellation.IsCancellationRequested || loadGeneration != _metadataLoadGeneration ||
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
                 return;
@@ -1299,7 +1345,8 @@ public sealed partial class MainWindow : Window
                 var categoryName = orderedCategories[index].Name;
                 _statusText.Text = T("LoadingCategoryInBackground", MetadataCategoryName(categoryName), index + 1, orderedCategories.Length);
                 await LoadMetadataPageAsync(categoryName, 0, updateStatus: false,
-                    cancellationToken: metadataCancellation.Token, loadGeneration: loadGeneration);
+                    cancellationToken: metadataCancellation.Token, loadGeneration: loadGeneration,
+                    initialMeasurement: measurement);
                 if (loadGeneration != _metadataLoadGeneration)
                     return;
                 if (!_metadataNextOffsets.ContainsKey(categoryName))
@@ -1314,6 +1361,9 @@ public sealed partial class MainWindow : Window
                 failedCategories.Count == 0
                     ? T("InitialMetadataLoaded", orderedCategories.Length, MetadataPageSize)
                     : T("InitialMetadataFailed", string.Join(", ", failedCategories)));
+            if (measurement is not null && countElapsed is { } countTime && failedCategories.Count == 0)
+                await ReportPerformanceAsync(measurement,
+                    T("PerformanceInitialMetadata", orderedCategories.Length, countTime.TotalMilliseconds));
             Dispatcher.UIThread.Post(TryLoadMoreMetadataWhenVisible);
         }
         catch (OperationCanceledException) when (
@@ -1400,11 +1450,14 @@ public sealed partial class MainWindow : Window
         {
             if (debounce)
                 await Task.Delay(300, cancellation.Token);
+            using var measurement = PerformanceMeasurement.Start();
             _metadataEmptyText.Text = T("SearchingObjects");
             _statusText.Text = T("SearchingObjectsFor", searchTerm);
+            measurement?.StartDataRead();
             var results = await Task.Run(
                 () => _sessionManager.SearchMetadataAsync(profile.Id, searchTerm, cancellation.Token, kindFilter),
                 cancellation.Token);
+            measurement?.FinishDataRead();
             if (cancellation.IsCancellationRequested ||
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id ||
                 !string.Equals(_metadataSearchBox.Text?.Trim(), searchTerm, StringComparison.Ordinal) ||
@@ -1435,6 +1488,9 @@ public sealed partial class MainWindow : Window
             _statusText.Text = results.Count == 0
                 ? T("NoObjectsMatchingTerm", filterDescription, searchTerm)
                 : T("ObjectsMatchingTerm", results.Count, filterDescription, searchTerm);
+            if (measurement is not null)
+                await ReportPerformanceAsync(measurement,
+                    T("PerformanceMetadataSearch", kindFilter is null ? T("AllObjectTypes") : MetadataCategoryName(kindFilter), results.Count));
         }
         catch (OperationCanceledException)
         {
@@ -1620,7 +1676,8 @@ public sealed partial class MainWindow : Window
         int offset,
         bool updateStatus = true,
         CancellationToken cancellationToken = default,
-        int? loadGeneration = null)
+        int? loadGeneration = null,
+        PerformanceMeasurement? initialMeasurement = null)
     {
         if (!cancellationToken.CanBeCanceled && _metadataLoadingCancellation is not null)
             cancellationToken = _metadataLoadingCancellation.Token;
@@ -1643,6 +1700,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        using var pageMeasurement = updateStatus ? PerformanceMeasurement.Start() : null;
+        var measurement = initialMeasurement ?? pageMeasurement;
         if (updateStatus)
             _statusText.Text = offset == 0
                 ? T("LoadingCategory", categoryName)
@@ -1652,10 +1711,12 @@ public sealed partial class MainWindow : Window
             // Some Firebird provider operations can still perform synchronous work internally.
             // Keep the entire catalog fetch off the UI thread so large catalogs never freeze
             // the window while each 200-object page is being read.
+            measurement?.StartDataRead();
             var page = await Task.Run(
                 () => _sessionManager.GetMetadataPageAsync(
                     profile.Id, categoryName, offset, MetadataPageSize, pageToken),
                 pageToken);
+            measurement?.FinishDataRead();
             pageToken.ThrowIfCancellationRequested();
             if (generation != _metadataLoadGeneration ||
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
@@ -1713,6 +1774,9 @@ public sealed partial class MainWindow : Window
                 _statusText.Text = hasMore
                     ? T("MoreObjectsLoaded", displayed, categoryName.ToLowerInvariant())
                     : T("AllObjectsLoaded", nextOffset, categoryName.ToLowerInvariant());
+            if (pageMeasurement is not null)
+                await ReportPerformanceAsync(pageMeasurement,
+                    T("PerformanceMetadataPage", MetadataCategoryName(categoryName), offset, displayed));
 
             // If the current page fits in the visible tree area, continue filling it automatically.
             Dispatcher.UIThread.Post(TryLoadMoreMetadataWhenVisible);
@@ -1847,14 +1911,14 @@ public sealed partial class MainWindow : Window
 
     private void ClearMessages()
     {
-        _messages.Clear();
+        GetSqlOutput(_displayedSqlEditor).Entries.Clear();
         _statusText.Text = T("MessagesCleared");
         _messagesView.ShowLatest();
     }
 
     private async Task ClearQueryHistoryAsync()
     {
-        if (_isQueryExecuting)
+        if (HasSqlWork)
         {
             ShowFooterNotification(T("WaitToClearHistory"), "information");
             return;
@@ -1873,17 +1937,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void ClearResults()
+    private async Task ClearResultsAsync(SqlEditorState editor)
     {
-        if (_isQueryExecuting)
+        if (editor.Running is not null)
         {
             ShowFooterNotification(T("WaitToClearResults"), "information");
             return;
         }
 
-        _queryResults.Reset();
+        GetSqlOutput(editor).Results.Reset();
         _statusText.Text = T("ResultsClearedStatus");
         ShowFooterNotification(T("ResultsCleared"), "success");
+        await CloseSqlResultPagesAsync(editor);
     }
 
     private async Task CopyToClipboardAsync(string text, string errorContext, string successMessage)
@@ -1949,8 +2014,13 @@ public sealed partial class MainWindow : Window
 
     private async Task ExecuteSelectedSqlAsync()
     {
+        var editor = GetActiveSqlEditorTab();
+        if (_sqlQueueClosed || editor.IsClosing)
+            return;
+
         if (SelectedConnection is not { } profile ||
-            !_sessionManager.GetActiveSessions().Any(session => session.ProfileId == profile.Id))
+            _pendingConnectionChanges.Contains(profile.Id) ||
+            _sessionManager.GetActiveSessions().FirstOrDefault(item => item.ProfileId == profile.Id) is not { } session)
         {
             ReportError(T("SqlExecution"), T("NoConnectionForSql"));
             return;
@@ -1985,59 +2055,124 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        if (_sqlQueueClosed || editor.IsClosing || !_sqlEditors.Contains(editor))
+            return;
+
+        editor.Pending.AddLast(new QueuedSqlExecution(session, sql, parameterValues));
+        if (editor.QueueTask is { IsCompleted: false })
+        {
+            UpdateSqlQueue();
+            return;
+        }
+
+        var runner = RunSqlQueueAsync(editor);
+        editor.QueueTask = runner;
+        try { await runner; }
+        finally
+        {
+            if (ReferenceEquals(editor.QueueTask, runner))
+                editor.QueueTask = null;
+            UpdateActionAvailability();
+        }
+    }
+
+    private async Task ExecuteQueuedSqlAsync(SqlEditorState editor, QueuedSqlExecution request)
+    {
+        var output = GetSqlOutput(editor);
+        var profileId = request.Session.ProfileId;
+        var sql = request.Sql;
         var executionSql = FirebirdSqlParameterParser.NormalizePlaceholders(sql);
+        using var measurement = PerformanceMeasurement.Start();
         var cancellation = new CancellationTokenSource();
-        _queryExecutionCancellation = cancellation;
-        _isQueryExecuting = true;
-        _queryResults.ShowRunning();
-        _statusText.Text = T("ExecutingOnProfile", profile.Name);
-        UpdateActionAvailability();
+        var cancellationToken = cancellation.Token;
+        request.StartedAt = DateTimeOffset.Now;
+        request.StartTimestamp = Stopwatch.GetTimestamp();
+        request.Cancellation = cancellation;
+        editor.Running = request;
         var succeeded = false;
         var cancelled = false;
         var outcome = string.Empty;
         try
         {
-            var result = await _sessionManager.ExecuteSqlAsync(
-                profile.Id, executionSql, cancellation.Token, parameterValues);
+            await CloseSqlResultPagesAsync(editor);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_pendingConnectionChanges.Contains(profileId))
+                throw new OperationCanceledException();
+
+            output.Results.ShowRunning();
+            output.Messages.CurrentStatus.Text = T("ExecutingOnProfile", request.Session.ProfileName);
+            UpdateActionAvailability();
+            measurement?.StartDataRead();
+            // A provider may block before returning an incomplete task, including
+            // while starting a transaction or waiting for the statement result.
+            SqlExecutionResult result;
+            if (SqlCompletionCatalog.IsSelect(sql))
+            {
+                var pages = new SqlResultPages(_sessionManager, request, executionSql, _preferences.SqlResultPageSize);
+                editor.Pages = pages;
+                result = await pages.ReadAsync(cancellationToken);
+                if (!ReferenceEquals(editor.Pages, pages))
+                    throw new OperationCanceledException();
+            }
+            else
+            {
+                result = await Task.Run(
+                    () => _sessionManager.ExecuteSqlAsync(profileId, executionSql, cancellationToken, request.Parameters, request.Session, allowParallel: true),
+                    cancellationToken);
+            }
+            measurement?.FinishDataRead();
             succeeded = true;
             if (SqlCompletionCatalog.MayChangeSchema(sql))
             {
-                _completionMetadataCache.Remove(profile.Id);
-                _completionDomainCache.Remove(profile.Id);
+                _completionMetadataCache.Remove(profileId);
+                _completionDomainCache.Remove(profileId);
             }
             outcome = result.Columns.Count > 0
                 ? T("RowsReturnedInTime", result.Rows.Count, result.Elapsed.TotalMilliseconds)
                 : result.RowsAffected >= 0
                     ? T("RowsAffectedInTime", result.RowsAffected, result.Elapsed.TotalMilliseconds)
                     : T("StatementTime", result.Elapsed.TotalMilliseconds);
-            _queryResults.ShowResult(result);
-            _statusText.Text = outcome;
-            AddMessage("Success", T("SqlExecution"), outcome);
-            if (ReferenceEquals(_resultsMessagesTabs.SelectedItem, _messagesTab))
-                _resultsMessagesTabs.SelectedItem = _resultsTab;
-            ShowFooterNotification(T("QuerySucceeded"), "success");
+            if (editor.Pages is { } resultPages)
+                await ShowSqlResultPageAsync(editor, resultPages, result);
+            else
+                output.Results.ShowResult(result);
+            output.Messages.CurrentStatus.Text = outcome;
+            AddMessage("Success", T("SqlExecution"), outcome, editor);
+            SelectSqlOutputTab(editor, showMessages: false);
+            if (ReferenceEquals(_displayedSqlEditor, editor))
+                ShowFooterNotification(T("QuerySucceeded"), "success");
+            if (measurement is not null && result.Columns.Count > 0)
+            {
+                var workload = T("PerformanceSqlResults", result.Rows.Count, result.Columns.Count);
+                if (result.HasMoreRows)
+                    workload += $" · {T("PartialPreview")}";
+                await ReportPerformanceAsync(measurement, workload, editor);
+            }
         }
         catch (OperationCanceledException)
         {
+            await CloseSqlResultPagesAsync(editor);
             cancelled = true;
             outcome = T("QueryCancelledStatus");
-            _queryResults.ShowCancelled();
-            _statusText.Text = outcome;
-            ReportInformation(T("SqlExecution"), outcome);
+            output.Results.ShowCancelled();
+            ReportInformation(T("SqlExecution"), outcome, editor);
         }
         catch (Exception exception)
         {
+            await CloseSqlResultPagesAsync(editor);
             outcome = exception.Message;
-            _queryResults.ShowFailed();
-            ReportError(T("SqlExecutionRollback"), exception);
+            output.Results.ShowFailed();
+            ReportError(T("SqlExecutionRollback"), exception, editor: editor);
         }
         finally
         {
-            _isQueryExecuting = false;
-            _queryExecutionCancellation = null;
+            await request.CancellationRequest;
+            editor.Running = null;
+            request.Cancellation = null;
+            UpdateSqlQueue();
             cancellation.Dispose();
             var entry = new QueryHistoryEntry(
-                DateTimeOffset.UtcNow, profile.Id, profile.Name, sql, succeeded, outcome)
+                DateTimeOffset.UtcNow, profileId, request.Session.ProfileName, sql, succeeded, outcome)
             {
                 Cancelled = cancelled
             };
@@ -2050,7 +2185,7 @@ public sealed partial class MainWindow : Window
             }
             catch (Exception historyException)
             {
-                ReportError(T("SavingHistory"), historyException);
+                ReportError(T("SavingHistory"), historyException, editor: editor);
             }
 
             UpdateActionAvailability();
@@ -2165,11 +2300,27 @@ public sealed partial class MainWindow : Window
 
     private void OnCancelQueryClick(object? sender, RoutedEventArgs e)
     {
-        if (_queryExecutionCancellation is { IsCancellationRequested: false } cancellation)
+        RequestQueryCancellation(_displayedSqlEditor);
+        UpdateSqlQueue();
+    }
+
+    private void RequestQueryCancellation(SqlEditorState editor)
+    {
+        if (editor.Running is not { Cancellation: { IsCancellationRequested: false } cancellation } request)
+            return;
+
+        var output = GetSqlOutput(editor);
+        output.Messages.CurrentStatus.Text = T("CancellationRequested");
+        output.Results.ShowCancelling();
+        request.CancellationRequest = CancelQueryAsync(editor, cancellation);
+    }
+
+    private async Task CancelQueryAsync(SqlEditorState editor, CancellationTokenSource cancellation)
+    {
+        try { await cancellation.CancelAsync(); }
+        catch (AggregateException exception)
         {
-            _statusText.Text = T("CancellationRequested");
-            _queryResults.ShowCancelling();
-            cancellation.Cancel();
+            AddMessage("Warning", T("CancellingQuery"), exception.Message, editor);
         }
     }
 
@@ -2198,16 +2349,30 @@ public sealed partial class MainWindow : Window
             ExecuteSqlShortcut = changes.ExecuteShortcut.ToString(),
             InterfaceLanguage = changes.InterfaceLanguage,
             DownloadAllEmbeddedEngines = changes.DownloadAllEmbeddedEngines,
+            ShowConnectionDialogsOnDoubleClick = changes.ShowConnectionDialogsOnDoubleClick,
+            SqlResultPageSize = changes.SqlResultPageSize,
+            EnableExperimentalFeatures = changes.EnableExperimentalFeatures,
             LightThemeColors = changes.Light,
             DarkThemeColors = changes.Dark
         };
         if (updatedPreferences == _preferences)
             return;
 
+        var experimentalFeaturesChanged =
+            _preferences.EnableExperimentalFeatures != updatedPreferences.EnableExperimentalFeatures;
         _preferences = updatedPreferences;
+        if (experimentalFeaturesChanged)
+            ApplyExperimentalGridPreference();
         ApplyTheme();
         ApplyExecuteSqlShortcut();
         await SavePreferencesAsync(T(changes.InterfaceLanguage == Culture.Name ? "SettingsSaved" : "SettingsSavedRestart"));
+    }
+
+    private void ApplyExperimentalGridPreference()
+    {
+        foreach (var editor in _sqlEditors)
+            editor.Output?.Results.SetExperimentalGridEnabled(_preferences.EnableExperimentalFeatures);
+        UpdateTableDataGridMode();
     }
 
     private void ApplyExecuteSqlShortcut()
@@ -2363,7 +2528,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (e.Key != _executeButton.InputGesture?.Key || e.KeyModifiers != KeyModifiers.None || _isQueryExecuting)
+        if (e.Key != _executeButton.InputGesture?.Key || e.KeyModifiers != KeyModifiers.None)
             return;
 
         e.Handled = true;
@@ -2586,7 +2751,7 @@ public sealed partial class MainWindow : Window
                 return active;
         }
 
-        return _sqlEditors[0];
+        return _sqlEditors.FirstOrDefault(item => ReferenceEquals(item.Tab, _lastActiveSqlTab)) ?? _sqlEditors[0];
     }
 
     private void ConfigureSqlEditorTab(TabItem tab, AvaloniaEdit.TextEditor editor)
@@ -2664,6 +2829,7 @@ public sealed partial class MainWindow : Window
         if (accepted && !string.IsNullOrWhiteSpace(nameInput.Text))
         {
             tab.Header = nameInput.Text.Trim();
+            UpdateSqlQueue();
             ScheduleSqlEditorRecoverySave(showNotification: false);
         }
     }
@@ -2674,10 +2840,23 @@ public sealed partial class MainWindow : Window
         if (editorIndex < 0)
             return;
 
-        var editor = _sqlEditors[editorIndex].Editor;
-        if (!string.IsNullOrWhiteSpace(editor.Text) && !await ConfirmCloseSqlEditorTabAsync(tab))
+        var editor = _sqlEditors[editorIndex];
+        if (editor.IsClosing)
+            return;
+        if ((!string.IsNullOrWhiteSpace(editor.Editor.Text) || editor.QueueTask is { IsCompleted: false }) &&
+            !await ConfirmCloseSqlEditorTabAsync(tab, editor.QueueTask is { IsCompleted: false }))
+            return;
+        if (editor.IsClosing || !_sqlEditors.Contains(editor))
             return;
 
+        editor.IsClosing = true;
+        StopEditorQueries(editor);
+        UpdateActionAvailability();
+        if (editor.QueueTask is { } runner)
+            await runner;
+        await CloseSqlResultPagesAsync(editor);
+
+        editorIndex = _sqlEditors.IndexOf(editor);
         _sqlEditors.RemoveAt(editorIndex);
         _editorTabs.Items.Remove(tab);
 
@@ -2692,10 +2871,17 @@ public sealed partial class MainWindow : Window
             _editorTabs.SelectedItem = _sqlEditors[nextIndex].Tab;
         }
 
+        ShowSqlOutput(GetActiveSqlEditorTab());
+        if (editor.Output is { } output)
+        {
+            _sqlResultsHost.Children.Remove(output.Results);
+            _sqlMessagesHost.Children.Remove(output.Messages);
+        }
+        UpdateActionAvailability();
         await SaveSqlEditorRecoveryNowAsync(confirmation: null);
     }
 
-    private async Task<bool> ConfirmCloseSqlEditorTabAsync(TabItem tab)
+    private async Task<bool> ConfirmCloseSqlEditorTabAsync(TabItem tab, bool hasWork)
     {
         var cancelButton = new Button { Content = T("Cancel"), MinWidth = 90 };
         var closeButton = new Button { Content = T("CloseEditor"), MinWidth = 100 };
@@ -2714,7 +2900,7 @@ public sealed partial class MainWindow : Window
                 {
                     new TextBlock
                     {
-                        Text = T("ConfirmCloseEditor", tab.Header),
+                        Text = hasWork ? T("ConfirmCloseEditorWithQueries", tab.Header) : T("ConfirmCloseEditor", tab.Header),
                         TextWrapping = Avalonia.Media.TextWrapping.Wrap
                     },
                     new StackPanel
@@ -3056,6 +3242,7 @@ public sealed partial class MainWindow : Window
     {
         _tableDetailsTab.IsVisible = false;
         _currentTableDetailsName = null;
+        ResetTableData();
         if (ReferenceEquals(_editorTabs.SelectedItem, _tableDetailsTab))
             _editorTabs.SelectedItem = _sqlEditors[0].Tab;
     }
@@ -3095,22 +3282,18 @@ public sealed partial class MainWindow : Window
         _editorTabs.SelectedItem = _tableDetailsTab;
         _tableDetailsTitle.Text = T("LoadingObjectDetails", table.Name);
         _currentTableDetailsName = table.Name;
-        _currentTableDataOffset = 0;
-        _currentTableDataPage = null;
+        ResetTableData();
+        var revision = _tableDataRevision;
         _tableFieldsGrid.ItemsSource = null;
         _tableConstraintsList.ItemsSource = null;
         _tableDdlText.Text = string.Empty;
-        _tableDataGrid.ItemsSource = null;
-        _tableDataGrid.Columns.Clear();
-        _previousTableDataPageButton.IsEnabled = false;
-        _nextTableDataPageButton.IsEnabled = false;
         _tableDataPageStatus.Text = T("Loading");
 
         try
         {
-            var details = await _sessionManager.GetMetadataObjectDetailsAsync(profile.Id, table.Kind, table.Name);
-            if (!string.Equals(_currentTableDetailsName, table.Name, StringComparison.Ordinal) ||
-                SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
+            var details = await Task.Run(
+                () => _sessionManager.GetMetadataObjectDetailsAsync(profile.Id, table.Kind, table.Name));
+            if (revision != _tableDataRevision)
                 return;
 
             UpdateMetadataObjectNode(table, table with { Children = details });
@@ -3138,9 +3321,62 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception exception)
         {
+            if (revision != _tableDataRevision)
+                return;
             ReportError(T("LoadingTableDetails", table.Name), exception);
             _tableDataPageStatus.Text = T("LoadFailed");
         }
+    }
+
+    private void ResetTableData()
+    {
+        _tableDataRevision++;
+        _currentTableDataOffset = 0;
+        _currentTableDataPage = null;
+        _tableDataGrid.ItemsSource = null;
+        _tableDataGrid.Columns.Clear();
+        _experimentalTableDataGrid?.Clear();
+        _previousTableDataPageButton.IsEnabled = false;
+        _nextTableDataPageButton.IsEnabled = false;
+        _tableDataPageStatus.Text = T("NoRowsLoaded");
+    }
+
+    private void UpdateTableDataGridMode()
+    {
+        _tableDataGrid.IsVisible = !_preferences.EnableExperimentalFeatures;
+        if (_preferences.EnableExperimentalFeatures)
+        {
+            _tableDataGrid.ItemsSource = null;
+            _tableDataGrid.Columns.Clear();
+        }
+        else if (_experimentalTableDataGrid is { } experimentalGrid)
+        {
+            experimentalGrid.Clear();
+            _tableDataGridHost.Children.Remove(experimentalGrid);
+            _experimentalTableDataGrid = null;
+        }
+
+        if (_currentTableDataPage is { } page)
+            DisplayTableDataPage(page);
+    }
+
+    private void DisplayTableDataPage(DatabaseTableDataPage page)
+    {
+        if (!_preferences.EnableExperimentalFeatures)
+        {
+            ResultTable.Populate(_tableDataGrid, page.Columns, page.Rows, reuseColumns: true);
+            return;
+        }
+
+        if (_experimentalTableDataGrid is null)
+        {
+            _experimentalTableDataGrid = new ExperimentalResultsGrid(T("Data"), sortable: false);
+            _experimentalTableDataGrid.CopyRequested += async row => await CopyToClipboardAsync(
+                ResultTable.FormatClipboardRow(row), T("CopyingResultRow"), T("ResultRowCopied"));
+            _tableDataGrid.IsVisible = false;
+            _tableDataGridHost.Children.Add(_experimentalTableDataGrid);
+        }
+        _experimentalTableDataGrid.ShowRows(page.Columns, page.Rows);
     }
 
     private async Task ChangeTableDataPageAsync(int direction)
@@ -3165,18 +3401,21 @@ public sealed partial class MainWindow : Window
         ConnectionProfile profile, string tableName, int offset,
         IReadOnlyList<object?>? cursorValues, bool previous)
     {
+        using var measurement = PerformanceMeasurement.Start();
+        var revision = _tableDataRevision;
         _previousTableDataPageButton.IsEnabled = false;
         _nextTableDataPageButton.IsEnabled = false;
         _tableDataPageStatus.Text = T("LoadingRows", offset + 1, offset + TableDataPageSize);
         try
         {
-            var page = await _sessionManager.GetTableDataPageAsync(
-                profile.Id, tableName, offset, TableDataPageSize, cursorValues, previous);
-            if (!string.Equals(_currentTableDetailsName, tableName, StringComparison.Ordinal) ||
-                SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
+            measurement?.StartDataRead();
+            var page = await Task.Run(() => _sessionManager.GetTableDataPageAsync(
+                profile.Id, tableName, offset, TableDataPageSize, cursorValues, previous));
+            measurement?.FinishDataRead();
+            if (revision != _tableDataRevision)
                 return;
 
-            ResultTable.Populate(_tableDataGrid, page.Columns, page.Rows);
+            DisplayTableDataPage(page);
             _currentTableDataOffset = offset;
             _currentTableDataPage = page;
             _previousTableDataPageButton.IsEnabled = page.HasPrevious;
@@ -3189,9 +3428,16 @@ public sealed partial class MainWindow : Window
                     (page.HasStableOrder ? T("PrimaryKeySeek") : T("OffsetPaging")) +
                     (page.HasNext ? T("MoreRowsAvailable") : T("EndOfRows"));
             _statusText.Text = T("RowsLoaded", page.Rows.Count, tableName, offset);
+            if (measurement is not null)
+                await ReportPerformanceAsync(measurement,
+                    T("PerformanceTableDataPage", offset, page.Rows.Count, page.Columns.Count));
         }
         catch (Exception exception)
         {
+            if (revision != _tableDataRevision)
+                return;
+            _previousTableDataPageButton.IsEnabled = _currentTableDataPage?.HasPrevious == true;
+            _nextTableDataPageButton.IsEnabled = _currentTableDataPage?.HasNext == true;
             _tableDataPageStatus.Text = T("LoadFailed");
             ReportError(T("LoadingTableData", tableName), exception);
         }
@@ -3257,7 +3503,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SaveSqlEditorRecoveryNowAsync(string? confirmation)
+    private async Task<bool> SaveSqlEditorRecoveryNowAsync(string? confirmation)
     {
         var pendingSave = _recoverySaveTask;
         _recoverySaveCancellation?.Cancel();
@@ -3265,10 +3511,12 @@ public sealed partial class MainWindow : Window
         {
             await pendingSave;
             await PersistSqlEditorRecoveryAsync(CancellationToken.None, confirmation);
+            return true;
         }
         catch (Exception exception)
         {
             ReportError(T("SavingEditorRecovery"), exception);
+            return false;
         }
     }
 
@@ -3336,40 +3584,55 @@ public sealed partial class MainWindow : Window
             T("WorkspaceRestored", snapshot.Queries.Length, snapshot.SavedAt.ToLocalTime()));
     }
 
-    private void ReportError(string context, Exception exception, string? secretToRedact = null)
+    private void ReportError(string context, Exception exception, string? secretToRedact = null,
+        SqlEditorState? editor = null)
     {
         var details = exception.ToString();
         if (!string.IsNullOrEmpty(secretToRedact))
             details = details.Replace(secretToRedact, "[REDACTED]", StringComparison.Ordinal);
-        ReportError(context, details);
+        ReportError(context, details, editor);
     }
 
-    private void ReportError(string context, string details)
+    private void ReportError(string context, string details, SqlEditorState? editor = null)
     {
-        AddMessage("Error", context, details);
-        _statusText.Text = T("OperationFailed", context);
-        _resultsMessagesTabs.SelectedItem = _messagesTab;
-        _messagesView.ShowLatest();
-        ShowFooterNotification(T("OperationError", context), "error");
+        editor ??= _displayedSqlEditor;
+        AddMessage("Error", context, details, editor);
+        var output = GetSqlOutput(editor);
+        output.Messages.CurrentStatus.Text = T("OperationFailed", context);
+        SelectSqlOutputTab(editor, showMessages: true);
+        output.Messages.ShowLatest();
+        if (ReferenceEquals(_displayedSqlEditor, editor))
+            ShowFooterNotification(T("OperationError", context), "error");
     }
 
-    private void ReportInformation(string context, string details)
+    private void ReportInformation(string context, string details, SqlEditorState? editor = null)
     {
-        AddMessage("Information", context, details);
-        _statusText.Text = details;
-        _resultsMessagesTabs.SelectedItem = _messagesTab;
-        _messagesView.ShowLatest();
-        ShowFooterNotification(details, "information");
+        editor ??= _displayedSqlEditor;
+        AddMessage("Information", context, details, editor);
+        var output = GetSqlOutput(editor);
+        output.Messages.CurrentStatus.Text = details;
+        SelectSqlOutputTab(editor, showMessages: true);
+        output.Messages.ShowLatest();
+        if (ReferenceEquals(_displayedSqlEditor, editor))
+            ShowFooterNotification(details, "information");
     }
 
-    private void AddMessage(string severity, string context, string details)
+    private void AddMessage(string severity, string context, string details, SqlEditorState? editor = null)
     {
         const int maximumDetailsCharacters = 30_000;
         if (details.Length > maximumDetailsCharacters)
             details = details[..maximumDetailsCharacters] + Environment.NewLine + T("DetailsTruncated");
-        _messages.Insert(0, new StudioMessageEntry(DateTimeOffset.Now, severity, context, details));
-        while (_messages.Count > 500)
-            _messages.RemoveAt(_messages.Count - 1);
+        var messages = GetSqlOutput(editor ?? _displayedSqlEditor).Entries;
+        messages.Insert(0, new StudioMessageEntry(DateTimeOffset.Now, severity, context, details));
+        while (messages.Count > 500)
+            messages.RemoveAt(messages.Count - 1);
+    }
+
+    private async Task ReportPerformanceAsync(PerformanceMeasurement measurement, string workload, SqlEditorState? editor = null)
+    {
+        editor ??= _displayedSqlEditor;
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        AddMessage("Information", T("Performance"), measurement.Complete(workload), editor);
     }
 
     private void ShowFooterNotification(string message, string severity)
@@ -3414,8 +3677,9 @@ public sealed partial class MainWindow : Window
 
     private async Task PrepareForUpdateShutdownAsync()
     {
+        _sqlQueueClosed = true;
+        StopAllQueries();
         _updateCheckLifetime.Cancel();
-        _queryExecutionCancellation?.Cancel();
         _metadataSearchCancellation?.Cancel();
         _footerNotificationCancellation?.Cancel();
 
@@ -3432,6 +3696,7 @@ public sealed partial class MainWindow : Window
 
         try
         {
+            await FinishSqlQueuesAsync();
             await ((IAsyncDisposable)_sessionManager).DisposeAsync();
         }
         catch (Exception exception)
@@ -3447,8 +3712,9 @@ public sealed partial class MainWindow : Window
         if (_isPreparedForUpdateShutdown)
             return;
 
+        _sqlQueueClosed = true;
+        StopAllQueries();
         _updateCheckLifetime.Cancel();
-        _queryExecutionCancellation?.Cancel();
         _metadataSearchCancellation?.Cancel();
         _footerNotificationCancellation?.Cancel();
         try
@@ -3466,6 +3732,7 @@ public sealed partial class MainWindow : Window
 
         try
         {
+            await FinishSqlQueuesAsync();
             await ((IAsyncDisposable)_sessionManager).DisposeAsync();
         }
         catch (Exception exception)

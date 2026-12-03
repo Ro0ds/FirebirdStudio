@@ -19,6 +19,9 @@ internal interface IFirebirdProviderConnection : IAsyncDisposable
         string tableName, int offset, int pageSize, IReadOnlyList<object?>? cursorValues,
         bool previous, CancellationToken cancellationToken);
     Task<SqlExecutionResult> ExecuteSqlAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken);
+    Task<SqlExecutionResult> ReadSqlPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters,
+        int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
+        CancellationToken cancellationToken) => throw new NotSupportedException();
     string ServerVersion { get; }
 }
 

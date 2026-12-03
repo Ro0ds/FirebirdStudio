@@ -376,6 +376,74 @@ public sealed class FirebirdSessionManagerTests
             () => manager.ConnectAsync(TestProfile.Create(), "secret"));
     }
 
+    [Fact]
+    public async Task BrowseWhileSqlRunsUsesSeparateConnectionAndDisposesBoth()
+    {
+        var sqlRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var item = new DatabaseMetadataObject("Tables", "CUSTOMER", null, "User table");
+        var factory = new FakeConnectionFactory { SqlRelease = sqlRelease, Metadata = [item] };
+        await using var manager = new FirebirdSessionManager(factory);
+        var ct = TestContext.Current.CancellationToken;
+        var profile = TestProfile.Create();
+        Assert.True((await manager.ConnectAsync(profile, "test-password", ct)).Succeeded);
+
+        var query = manager.ExecuteSqlAsync(profile.Id, "SELECT COUNT(*) FROM CUSTOMER", ct);
+        try
+        {
+            Assert.False(query.IsCompleted);
+            var details = await manager.GetMetadataObjectDetailsAsync(profile.Id, "Tables", "CUSTOMER", ct)
+                .WaitAsync(TimeSpan.FromSeconds(3), ct);
+            Assert.Equal(item, Assert.Single(details));
+            await manager.GetTableDataPageAsync(profile.Id, "CUSTOMER", 0, 20, cancellationToken: ct)
+                .WaitAsync(TimeSpan.FromSeconds(3), ct);
+            Assert.False(query.IsCompleted);
+            Assert.Equal(2, factory.CreatedConnections.Count);
+            Assert.False(new FbConnectionStringBuilder(factory.ConnectionStrings[1]).Pooling);
+        }
+        finally
+        {
+            sqlRelease.TrySetResult();
+            await query;
+        }
+
+        await manager.DisconnectAsync(profile.Id, ct);
+        Assert.All(factory.CreatedConnections, connection => Assert.Equal(1, connection.DisposeAttempts));
+        Assert.Empty(manager.GetActiveSessions());
+    }
+
+    [Fact]
+    public async Task DisconnectWaitsForParallelSqlToDisposeItsAttachment()
+    {
+        var primaryRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondaryRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var factory = new FakeConnectionFactory { SqlRelease = primaryRelease, ParallelSqlRelease = secondaryRelease };
+        await using var manager = new FirebirdSessionManager(factory);
+        var ct = TestContext.Current.CancellationToken;
+        var profile = TestProfile.Create();
+        Assert.True((await manager.ConnectAsync(profile, "test-password", ct)).Succeeded);
+        var primary = manager.ExecuteSqlAsync(profile.Id, "SELECT 1 FROM RDB$DATABASE", ct);
+        var parallel = manager.ExecuteSqlAsync(profile.Id, "SELECT 2 FROM RDB$DATABASE", ct, allowParallel: true);
+        try
+        {
+            Assert.Equal(2, factory.CreatedConnections.Count);
+            primaryRelease.SetResult();
+            await primary.WaitAsync(TimeSpan.FromSeconds(3), ct);
+            var disconnect = manager.DisconnectAsync(profile.Id, ct);
+            Assert.False(disconnect.IsCompleted);
+            Assert.All(factory.CreatedConnections, connection => Assert.False(connection.IsDisposed));
+            secondaryRelease.SetResult();
+            await parallel.WaitAsync(TimeSpan.FromSeconds(3), ct);
+            await disconnect.WaitAsync(TimeSpan.FromSeconds(3), ct);
+            Assert.All(factory.CreatedConnections, connection => Assert.Equal(1, connection.DisposeAttempts));
+        }
+        finally
+        {
+            primaryRelease.TrySetResult();
+            secondaryRelease.TrySetResult();
+            await Task.WhenAll(primary, parallel);
+        }
+    }
+
     private sealed class FakeConnectionFactory : IFirebirdProviderConnectionFactory
     {
         public List<FakeConnection> CreatedConnections { get; } = [];
@@ -384,6 +452,8 @@ public sealed class FirebirdSessionManagerTests
         public Exception? OpenException { get; init; }
         public Exception? DisposeException { get; init; }
         public bool BlockOpenUntilCancelled { get; init; }
+        public TaskCompletionSource? SqlRelease { get; init; }
+        public TaskCompletionSource? ParallelSqlRelease { get; init; }
         public IReadOnlyList<DatabaseMetadataObject> Metadata { get; set; } = [];
         public TaskCompletionSource OpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -462,12 +532,15 @@ public sealed class FirebirdSessionManagerTests
                 cursorValues, cursorValues));
         }
 
-        public Task<FirebirdStudio.Application.Connections.SqlExecutionResult> ExecuteSqlAsync(
+        public async Task<FirebirdStudio.Application.Connections.SqlExecutionResult> ExecuteSqlAsync(
             string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(new FirebirdStudio.Application.Connections.SqlExecutionResult(
-                Array.Empty<string>(), Array.Empty<IReadOnlyList<string>>(), 1, false, TimeSpan.Zero));
+            var gate = sql == "SELECT 2 FROM RDB$DATABASE" ? owner.ParallelSqlRelease ?? owner.SqlRelease : owner.SqlRelease;
+            if (gate is { } release)
+                await release.Task.WaitAsync(cancellationToken);
+            return new FirebirdStudio.Application.Connections.SqlExecutionResult(
+                Array.Empty<string>(), Array.Empty<IReadOnlyList<string>>(), 1, false, TimeSpan.Zero);
         }
 
         public async Task OpenAsync(CancellationToken cancellationToken)

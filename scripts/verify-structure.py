@@ -128,7 +128,10 @@ for token in ["OpenAsync(cancellationToken)", "DisposeAsync()", "_sessions.Conta
         print(f"Session manager is missing expected lifecycle behavior: {token}")
         sys.exit(1)
 
-main_window_source = (root / "src/FirebirdStudio.Desktop/Views/MainWindow.axaml.cs").read_text(encoding="utf-8")
+main_window_source = "\n".join(
+    path.read_text(encoding="utf-8")
+    for path in sorted((root / "src/FirebirdStudio.Desktop/Views").glob("MainWindow.*.cs"))
+)
 for token in ["OnConnectClick", "OnDisconnectClick", "OnRefreshMetadataClick", "_sessionManager.GetMetadataAsync", "((IAsyncDisposable)_sessionManager).DisposeAsync()"]:
     if token not in main_window_source:
         print(f"Desktop session integration is missing: {token}")
@@ -145,7 +148,6 @@ if "Latchkey" not in (root / "src/FirebirdStudio.Infrastructure/FirebirdStudio.I
     print("Infrastructure project is missing the Latchkey package reference.")
     sys.exit(1)
 password_dialog_source = (root / "src/FirebirdStudio.Desktop/Views/ConnectionPasswordWindow.axaml.cs").read_text(encoding="utf-8")
-main_window_source = (root / "src/FirebirdStudio.Desktop/Views/MainWindow.axaml.cs").read_text(encoding="utf-8")
 for token in ["RememberPassword", "ClearCapturedPassword"]:
     if token not in password_dialog_source:
         print(f"Password dialog is missing expected behavior: {token}")
