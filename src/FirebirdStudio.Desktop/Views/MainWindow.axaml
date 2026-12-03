@@ -364,7 +364,7 @@
                     <PathIcon Classes="action-icon" Data="{StaticResource ActionFormatIcon}" />
                   </Button>
                   <CheckBox x:Name="ManualTransactionBox" Content="{loc:StudioText ManualTransaction}"
-                            ToolTip.Tip="{loc:StudioText ManualTransactionHint}" MinHeight="24" Padding="0" />
+                            ToolTip.Tip="{loc:StudioText ManualTransactionHint}" MinHeight="24" Padding="6,0,0,0" />
                   <Button x:Name="CommitTransactionButton" Classes="action compact"
                           Content="{loc:StudioText CommitTransaction}" IsEnabled="False" />
                   <Button x:Name="RollbackTransactionButton" Classes="action compact"
