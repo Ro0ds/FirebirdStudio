@@ -28,6 +28,15 @@ public sealed record SqlExecutionResult(
 
 public sealed record SqlScriptCommand(string Sql, int Line, IReadOnlyDictionary<string, object?>? Parameters);
 
+public interface ISqlEditorTransaction : IAsyncDisposable
+{
+    bool IsOpen { get; }
+    Task<SqlExecutionResult> ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken);
+    Task<SqlExecutionResult> ReadPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
+        Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage, CancellationToken cancellationToken);
+    Task FinishAsync(bool commit);
+}
+
 /// <summary>Owns long-lived Firebird sessions independently from connection testing.</summary>
 public interface IFirebirdSessionManager
 {
@@ -95,5 +104,8 @@ public interface IFirebirdSessionManager
 
     Task<SqlExecutionResult> ExecuteScriptAsync(
         ConnectionSessionInfo session, IReadOnlyList<SqlScriptCommand> commands,
-        Func<int, SqlExecutionResult?, Task> reportProgress, CancellationToken cancellationToken);
+        Func<int, SqlExecutionResult?, Task> reportProgress, CancellationToken cancellationToken,
+        ISqlEditorTransaction? transaction = null);
+
+    Task<ISqlEditorTransaction> OpenEditorTransactionAsync(ConnectionSessionInfo session, CancellationToken cancellationToken);
 }

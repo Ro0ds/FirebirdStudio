@@ -371,8 +371,8 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         return session;
     }
 
-    private async Task<SqlExecutionResult> UseAuxiliaryConnectionAsync(Guid profileId, ConnectionSessionInfo? expectedSession,
-        Func<IFirebirdProviderConnection, CancellationToken, Task<SqlExecutionResult>> execute,
+    private async Task<TResult> UseAuxiliaryConnectionAsync<TResult>(Guid profileId, ConnectionSessionInfo? expectedSession,
+        Func<IFirebirdProviderConnection, CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken, bool cancelOnDisconnect = false)
     {
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -417,10 +417,19 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
 
     public Task<SqlExecutionResult> ExecuteScriptAsync(
         ConnectionSessionInfo session, IReadOnlyList<SqlScriptCommand> commands,
-        Func<int, SqlExecutionResult?, Task> reportProgress, CancellationToken cancellationToken)
+        Func<int, SqlExecutionResult?, Task> reportProgress, CancellationToken cancellationToken,
+        ISqlEditorTransaction? transaction = null)
     {
         if (commands.Count == 0) throw new ArgumentException("A script needs at least one command.", nameof(commands));
-        return UseAuxiliaryConnectionAsync(session.ProfileId, session, async (connection, token) =>
+        return transaction is not null
+            ? ExecuteCommandsAsync(transaction.ExecuteAsync, cancellationToken)
+            : UseAuxiliaryConnectionAsync(session.ProfileId, session,
+                (connection, token) => ExecuteCommandsAsync(connection.ExecuteSqlAsync, token),
+                cancellationToken, cancelOnDisconnect: true);
+
+        async Task<SqlExecutionResult> ExecuteCommandsAsync(
+            Func<string, IReadOnlyDictionary<string, object?>?, CancellationToken, Task<SqlExecutionResult>> execute,
+            CancellationToken token)
         {
             SqlExecutionResult? last = null;
             for (var index = 0; index < commands.Count; index++)
@@ -428,11 +437,40 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                 token.ThrowIfCancellationRequested();
                 await reportProgress(index, null).ConfigureAwait(false);
                 var command = commands[index];
-                last = await connection.ExecuteSqlAsync(command.Sql, command.Parameters, token).ConfigureAwait(false);
+                last = await execute(command.Sql, command.Parameters, token).ConfigureAwait(false);
                 await reportProgress(index, last).ConfigureAwait(false);
             }
             return last!;
-        }, cancellationToken, cancelOnDisconnect: true);
+        }
+    }
+
+    public Task<ISqlEditorTransaction> OpenEditorTransactionAsync(ConnectionSessionInfo session,
+        CancellationToken cancellationToken)
+    {
+        var ready = new TaskCompletionSource<ISqlEditorTransaction>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = RunAsync();
+        return ready.Task;
+
+        async Task RunAsync()
+        {
+            try
+            {
+                await UseAuxiliaryConnectionAsync(session.ProfileId, session, async (connection, lifetime) =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    lifetime.ThrowIfCancellationRequested();
+                    var lease = new SqlEditorTransactionLease(connection.BeginEditorTransaction(), lifetime);
+                    ready.SetResult(lease);
+                    try { await lease.Completion.WaitAsync(lifetime).ConfigureAwait(false); }
+                    finally { await lease.ShutdownAsync().ConfigureAwait(false); }
+                    return true;
+                }, CancellationToken.None, cancelOnDisconnect: true).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                ready.TrySetException(exception);
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()

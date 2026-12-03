@@ -6,7 +6,7 @@
 - Each editor displays its latest results and its SQL messages. The footer opens **SQL queues**, where you can cancel a single query, stop a tab's queue, or stop all queues. Stopping a queue requests cancellation of its active query and removes its pending requests.
 - Catalog and table inspection use a separate Firebird attachment when the primary connection is busy. Firebird transaction locks and server load can still affect these reads.
 - **Query → Execute** submits one statement through the Firebird ADO.NET provider. **Query → Execute SQL script** runs the selected text or the entire editor as a sequence of statements.
-- A provider transaction is opened for the statement. The transaction is committed after successful execution; rollback is attempted when execution fails or is cancelled.
+- In automatic mode, a provider transaction is opened for each statement. Successful execution commits it. Failures and cancellations trigger rollback.
 - The first result set is displayed in a read-only TableView. At most 500 rows and approximately 2 million characters are materialized; one additional row is read only to determine whether the result was truncated.
 - Text values are clipped to 4,000 characters in the preview. BLOB and ARRAY values are represented by placeholders to avoid eagerly materializing large values; other binary values are represented by a maximum 64-byte hexadecimal preview.
 - Named parameters written as `:PARAMETER_NAME` are detected outside SQL string literals, quoted identifiers, and comments. Before execution, a dialog asks for each value and its type (Text, Integer, Decimal, Date, Time, Timestamp, Boolean, or NULL). Placeholders are normalized for the Firebird ADO.NET provider and values are bound as parameters; they are not interpolated into SQL text.
@@ -25,7 +25,7 @@
 
 ## Not yet supported
 
-Multiple result sets, structured/editable result grids, query plans, and explicit editor transaction controls remain future work. Real-server validation across Firebird 2.5, 3, 4, and 5 is part of this phase.
+Multiple result sets, structured/editable result grids, and query plans remain future work. Real-server validation across Firebird 2.5, 3, 4, and 5 is part of this phase.
 
 
 ## Result presentation and table inspection
@@ -38,7 +38,9 @@ The toolbar above the editor shows the active connection next to **Execute**, **
 
 F9 executes the selected SQL text by default. With no selection, it executes the editor document when it contains one statement. If multiple statements are present, select one to execute. To choose a different key, open **File → Settings**, select a key under **Execute SQL**, and save. **Restore default** selects F9 again. The selected shortcut appears in **Query → Execute** and on the toolbar. Query history can be docked to the right or moved into a tab alongside the SQL editor.
 
-**Execute SQL script** accepts Firebird `SET TERM` directives for procedures, triggers, and other PSQL statements. Each script runs as one item in its editor queue on a dedicated Firebird attachment. The Studio commits each successful statement and stops at the first error or cancellation. Earlier commits remain in effect. Use the Messages pane to see command progress and the source line of an error. Results displays the final statement's result or summary. Scripts with explicit transaction commands or unsupported isql commands, such as `INPUT` and `OUTPUT`, are rejected during preflight.
+**File → Open SQL script** or **Ctrl+O** loads a file into a script tab with a distinct icon. Execute runs the selected part or the entire script in that tab. **Query → Execute SQL script** also runs a script written in a regular SQL tab. Scripts accept Firebird `SET TERM`, run as one item in the editor queue, and stop at the first error or cancellation. Messages shows the command and source line, and Results shows the final statement's result or summary. Use the toolbar for transaction control. The editor rejects transaction directives and unsupported isql commands such as `INPUT` and `OUTPUT` during script preflight.
+
+In automatic mode, each successful command is committed. Enable **Manual transaction** to share one transaction across SQL statements and scripts in the tab. **Commit** confirms its pending changes and **Rollback** reverts them. An error stops the script and leaves the open transaction for the user to resolve. Closing the tab, disconnecting its database, or exiting the app rolls back pending changes. Commit and Rollback close any open results cursor before resolving the transaction.
 
 
 ## SQL autocomplete and table data browsing

@@ -22,6 +22,13 @@
                    ToolTip.Tip="{Binding}" VerticalAlignment="Center" />
       </StackPanel>
     </DataTemplate>
+    <DataTemplate x:Key="SqlScriptHeaderTemplate" x:DataType="x:String">
+      <StackPanel Orientation="Horizontal" Spacing="6" AutomationProperties.ItemType="{loc:StudioText SqlScript}">
+        <PathIcon Classes="action-icon" Data="{StaticResource SqlScriptTabIcon}" />
+        <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" MaxWidth="150"
+                   ToolTip.Tip="{Binding}" VerticalAlignment="Center" />
+      </StackPanel>
+    </DataTemplate>
     <DataTemplate x:Key="InspectorHeaderTemplate" x:DataType="x:String">
       <StackPanel Orientation="Horizontal" Spacing="6">
         <PathIcon Classes="action-icon" Data="{StaticResource InspectorTabIcon}" />
@@ -52,6 +59,9 @@
     </Style>
     <Style Selector="TabItem.sql-editor-tab">
       <Setter Property="HeaderTemplate" Value="{StaticResource SqlEditorHeaderTemplate}" />
+    </Style>
+    <Style Selector="TabItem.sql-editor-tab.sql-script-tab">
+      <Setter Property="HeaderTemplate" Value="{StaticResource SqlScriptHeaderTemplate}" />
     </Style>
     <Style Selector="TabItem.inspector-tab">
       <Setter Property="HeaderTemplate" Value="{StaticResource InspectorHeaderTemplate}" />
@@ -96,6 +106,11 @@
       <DockPanel LastChildFill="False">
         <Menu DockPanel.Dock="Left" Background="Transparent">
           <MenuItem Header="{loc:StudioText FileMenu}">
+            <MenuItem Header="{loc:StudioText OpenSqlScript}" x:Name="OpenSqlScriptMenuItem" InputGesture="Ctrl+O">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource OpenSqlFileIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="{loc:StudioText NewConnectionDialog}" x:Name="AddConnectionMenuItem">
               <MenuItem.Icon>
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionAddIcon}" />
@@ -324,6 +339,10 @@
                     BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                 <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Button x:Name="OpenSqlScriptButton" Classes="action icon-only"
+                          AutomationProperties.Name="{loc:StudioText OpenSqlScript}" ToolTip.Tip="{loc:StudioText OpenSqlScript}">
+                    <PathIcon Classes="action-icon" Data="{StaticResource OpenSqlFileIcon}" />
+                  </Button>
                   <Button x:Name="ExecuteQueryButton" Classes="action compact accent"
                           IsEnabled="{Binding #ExecuteMenuItem.IsEnabled}" AutomationProperties.Name="{loc:StudioText ExecuteSql}">
                     <StackPanel Classes="action-label">
@@ -344,6 +363,12 @@
                           AutomationProperties.Name="{loc:StudioText FormatSql}" ToolTip.Tip="{loc:StudioText FormatSqlShortcut}">
                     <PathIcon Classes="action-icon" Data="{StaticResource ActionFormatIcon}" />
                   </Button>
+                  <CheckBox x:Name="ManualTransactionBox" Content="{loc:StudioText ManualTransaction}"
+                            ToolTip.Tip="{loc:StudioText ManualTransactionHint}" MinHeight="24" Padding="0" />
+                  <Button x:Name="CommitTransactionButton" Classes="action compact"
+                          Content="{loc:StudioText CommitTransaction}" IsEnabled="False" />
+                  <Button x:Name="RollbackTransactionButton" Classes="action compact"
+                          Content="{loc:StudioText RollbackTransaction}" IsEnabled="False" />
                 </StackPanel>
                 <TextBlock Grid.Column="1" x:Name="ConnectionStateText" Text="{loc:StudioText NotConnected}"
                            Classes="secondary error" FontWeight="SemiBold" VerticalAlignment="Center"

@@ -150,6 +150,12 @@ public static partial class FirebirdSqlScriptParser
     public static bool HasPsqlVariables(string sql) =>
         PsqlStatement().IsMatch(SqlCompletionCatalog.RemoveCommentsAndStrings(sql));
 
+    public static bool IsTransactionCommand(string sql) =>
+        TransactionCommand().IsMatch(SqlCompletionCatalog.RemoveCommentsAndStrings(sql).TrimStart());
+
+    [GeneratedRegex(@"^(?:COMMIT|ROLLBACK|SET\s+TRANSACTION)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TransactionCommand();
+
     [GeneratedRegex(@"^SET\s+TERM(?:INATOR)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SetTermPrefix();
 

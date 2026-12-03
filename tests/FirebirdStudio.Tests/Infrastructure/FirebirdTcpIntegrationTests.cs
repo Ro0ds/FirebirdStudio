@@ -127,6 +127,7 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Equal("ação", Assert.Single(Assert.Single(result.Rows)));
             await VerifySqlResultPagesAsync(sessions, session.Session, ct);
             await VerifySqlScriptAsync(sessions, session.Session, ct);
+            await VerifyManualTransactionsAsync(sessions, session.Session, ct);
             await sessions.DisconnectAsync(profile.Id, ct);
             Assert.Empty(sessions.GetActiveSessions());
         }
@@ -163,9 +164,12 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.NotNull(connected.Session);
             await VerifySqlResultPagesAsync(sessions, connected.Session, ct);
             await VerifySqlScriptAsync(sessions, connected.Session, ct);
+            await VerifyManualTransactionsAsync(sessions, connected.Session, ct);
 
             using var closeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             closeTimeout.CancelAfter(TimeSpan.FromSeconds(10));
+            await using var pending = await sessions.OpenEditorTransactionAsync(connected.Session, closeTimeout.Token);
+            await pending.ExecuteAsync("INSERT INTO STUDIO_TX_TEST (ID) VALUES (4)", null, closeTimeout.Token);
             var firstPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var reading = sessions.ReadSqlPagesAsync(connected.Session,
                 "SELECT RDB$RELATION_NAME FROM RDB$RELATIONS", null, 1, async (_, token) =>
@@ -178,11 +182,52 @@ public sealed class FirebirdTcpIntegrationTests
             await sessions.DisconnectAsync(profile.Id, closeTimeout.Token);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
             Assert.Empty(sessions.GetActiveSessions());
+            Assert.False(pending.IsOpen);
+            Assert.True((await sessions.ConnectAsync(profile, password, closeTimeout.Token)).Succeeded);
+            var rows = await sessions.ExecuteSqlAsync(profile.Id, "SELECT ID FROM STUDIO_TX_TEST ORDER BY ID", closeTimeout.Token);
+            Assert.Equal(new[] { "1", "2" }, rows.Rows.Select(row => Assert.Single(row)));
         }
         finally
         {
             FbConnection.DropDatabase(FirebirdConnectionStringFactory.Build(profile, password));
         }
+    }
+
+    private static async Task VerifyManualTransactionsAsync(
+        FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
+    {
+        await sessions.ExecuteSqlAsync(session.ProfileId,
+            "CREATE TABLE STUDIO_TX_TEST (ID INTEGER NOT NULL PRIMARY KEY)", ct);
+        const string query = "SELECT ID FROM STUDIO_TX_TEST ORDER BY ID";
+        await using (var transaction = await sessions.OpenEditorTransactionAsync(session, ct))
+        {
+            await transaction.ExecuteAsync("INSERT INTO STUDIO_TX_TEST (ID) VALUES (1)", null, ct);
+            var script = new[]
+            {
+                new SqlScriptCommand("INSERT INTO STUDIO_TX_TEST (ID) VALUES (2)", 1, null),
+                new SqlScriptCommand(query, 2, null)
+            };
+            var inside = await sessions.ExecuteScriptAsync(session, script, (_, _) => Task.CompletedTask, ct, transaction);
+            Assert.Equal(new[] { "1", "2" }, inside.Rows.Select(row => Assert.Single(row)));
+            Assert.Empty((await sessions.ExecuteSqlAsync(session.ProfileId, query, ct)).Rows);
+            var preview = await transaction.ReadPagesAsync(query, null, 1, (_, _) => Task.FromResult(false), ct);
+            Assert.True(preview.HasMoreRows);
+            await transaction.FinishAsync(commit: true);
+            Assert.False(transaction.IsOpen);
+        }
+        await using (var transaction = await sessions.OpenEditorTransactionAsync(session, ct))
+        {
+            await transaction.ExecuteAsync("INSERT INTO STUDIO_TX_TEST (ID) VALUES (3)", null, ct);
+            var second = await sessions.OpenEditorTransactionAsync(session, ct);
+            await using (second)
+            {
+                var isolated = await second.ExecuteAsync(query, null, ct);
+                Assert.Equal(new[] { "1", "2" }, isolated.Rows.Select(row => Assert.Single(row)));
+            }
+            await transaction.FinishAsync(commit: false);
+        }
+        var committed = await sessions.ExecuteSqlAsync(session.ProfileId, query, ct);
+        Assert.Equal(new[] { "1", "2" }, committed.Rows.Select(row => Assert.Single(row)));
     }
 
     private static async Task VerifySqlScriptAsync(

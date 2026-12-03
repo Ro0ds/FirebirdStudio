@@ -41,15 +41,19 @@ public sealed partial class MainWindow
         private readonly CancellationTokenSource _lifetime = new();
         private readonly Task _worker;
 
-        public SqlResultPages(IFirebirdSessionManager manager, QueuedSqlExecution request, string sql, int pageSize)
+        public SqlResultPages(IFirebirdSessionManager manager, QueuedSqlExecution request, string sql, int pageSize,
+            ISqlEditorTransaction? transaction = null)
         {
             ProfileId = request.Session.ProfileId;
             _worker = Task.Run(async () =>
             {
                 try
                 {
-                    var last = await manager.ReadSqlPagesAsync(request.Session, sql, request.Parameters,
-                        pageSize, PublishPageAsync, _lifetime.Token);
+                    var last = transaction is null
+                        ? await manager.ReadSqlPagesAsync(request.Session, sql, request.Parameters,
+                            pageSize, PublishPageAsync, _lifetime.Token)
+                        : await transaction.ReadPagesAsync(sql, request.Parameters,
+                            pageSize, PublishPageAsync, _lifetime.Token);
                     await _pages.Writer.WriteAsync(last, _lifetime.Token);
                     _pages.Writer.TryComplete();
                 }

@@ -23,6 +23,11 @@ public sealed partial class MainWindow
         public QueuedSqlExecution? Running { get; set; }
         public Task? QueueTask { get; set; }
         public bool IsClosing { get; set; }
+        public bool IsScript { get; set; }
+        public bool ManualTransactions { get; set; }
+        public bool FinishingTransaction { get; set; }
+        public ISqlEditorTransaction? Transaction { get; set; }
+        public ConnectionSessionInfo? TransactionSession { get; set; }
     }
 
     private sealed class SqlEditorOutput

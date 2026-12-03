@@ -370,12 +370,27 @@
   <data name="SqlResultCachedRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0}</value></data>
   <data name="PreviousSqlResultPageHint" xml:space="preserve"><value>Volta a uma página recente. Até quatro páginas anteriores são mantidas em memória.</value></data>
   <data name="ExecuteSqlScript" xml:space="preserve"><value>Executar script SQL</value></data>
-  <data name="ExecuteSqlScriptHint" xml:space="preserve"><value>Executa a seleção ou todo o editor. Cada comando concluído é confirmado imediatamente.</value></data>
+  <data name="ExecuteSqlScriptHint" xml:space="preserve"><value>Executa a seleção ou todo o editor com o modo de transação da aba.</value></data>
   <data name="SqlScriptParseError" xml:space="preserve"><value>Linha {0}: {1}</value></data>
   <data name="SqlScriptCommandProgress" xml:space="preserve"><value>Comando {0}/{1} do script · linha {2}</value></data>
   <data name="SqlScriptCompleted" xml:space="preserve"><value>Script concluído. Comandos confirmados: {0}.</value></data>
   <data name="SqlScriptCancelled" xml:space="preserve"><value>Script cancelado. Comandos confirmados: {0} de {1}.</value></data>
   <data name="SqlScriptFailed" xml:space="preserve"><value>Script interrompido no comando {0}/{1}, linha {2}. Comandos já confirmados: {3}.</value></data>
+  <data name="SqlScript" xml:space="preserve"><value>Script SQL</value></data>
+  <data name="OpenSqlScript" xml:space="preserve"><value>Abrir script SQL</value></data>
+  <data name="ManualTransaction" xml:space="preserve"><value>Transação manual</value></data>
+  <data name="ManualTransactionHint" xml:space="preserve"><value>Mantém as consultas e os scripts desta aba em uma transação até o Commit ou Rollback.</value></data>
+  <data name="CommitTransaction" xml:space="preserve"><value>Commit</value></data>
+  <data name="RollbackTransaction" xml:space="preserve"><value>Rollback</value></data>
+  <data name="SqlTransactionCommitted" xml:space="preserve"><value>Transação confirmada.</value></data>
+  <data name="SqlTransactionRolledBack" xml:space="preserve"><value>Transação revertida.</value></data>
+  <data name="SqlTransactionPending" xml:space="preserve"><value>Transação manual aberta</value></data>
+  <data name="SqlTransactionDifferentConnection" xml:space="preserve"><value>Esta aba tem uma transação aberta em {0}. Faça Commit ou Rollback antes de executar em outra conexão.</value></data>
+  <data name="UseEditorTransactionButtons" xml:space="preserve"><value>Use os botões Commit ou Rollback para controlar a transação do editor.</value></data>
+  <data name="CloseEditorRollsBack" xml:space="preserve"><value>Fechar a aba reverte a transação aberta.</value></data>
+  <data name="SqlScriptCompletedManual" xml:space="preserve"><value>Script concluído. Comandos executados: {0}. Faça Commit ou Rollback da transação.</value></data>
+  <data name="SqlScriptCancelledManual" xml:space="preserve"><value>Script cancelado. Comandos executados em modo de transação manual: {0} de {1}.</value></data>
+  <data name="SqlScriptFailedManual" xml:space="preserve"><value>Script interrompido no comando {0}/{1}, linha {2}. Comandos executados em modo de transação manual: {3}.</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Encerrar leitura</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Testar conexão</value></data>
   <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · início às {2:T} · {3}</value></data>

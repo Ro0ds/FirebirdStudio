@@ -7,7 +7,8 @@ internal sealed record SqlEditorRecoverySnapshot(
     DateTimeOffset SavedAt,
     string[] Titles,
     string[] Queries,
-    int ActiveEditorIndex);
+    int ActiveEditorIndex,
+    bool[]? ScriptTabs = null);
 
 internal sealed class SqlEditorRecoveryStore
 {
