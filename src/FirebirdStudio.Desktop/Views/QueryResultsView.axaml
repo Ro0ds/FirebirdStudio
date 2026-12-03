@@ -35,6 +35,8 @@
           <PathIcon Classes="action-icon" Data="{StaticResource ActionClearIcon}" />
         </Button>
         <StackPanel Grid.Column="6" x:Name="ResultPageActions" Orientation="Horizontal" Spacing="3" IsVisible="False">
+          <Button x:Name="PreviousResultPageButton" Classes="action compact" Content="{loc:StudioText Previous}"
+                  ToolTip.Tip="{loc:StudioText PreviousSqlResultPageHint}" />
           <Button x:Name="NextResultPageButton" Classes="action compact" Content="{loc:StudioText Next}" />
           <Button x:Name="StopResultPagingButton" Classes="action compact" Content="{loc:StudioText StopResultPaging}" />
         </StackPanel>

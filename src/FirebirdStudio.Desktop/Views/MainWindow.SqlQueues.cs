@@ -18,6 +18,7 @@ public sealed partial class MainWindow
         public AvaloniaEdit.TextEditor Editor { get; } = editor;
         public SqlEditorOutput? Output { get; set; }
         public SqlResultPages? Pages { get; set; }
+        public SqlResultPageHistory? PageHistory { get; set; }
         public LinkedList<QueuedSqlExecution> Pending { get; } = new();
         public QueuedSqlExecution? Running { get; set; }
         public Task? QueueTask { get; set; }
@@ -70,7 +71,8 @@ public sealed partial class MainWindow
             await CopyToClipboardAsync(details, T("CopyingMessageDetails"), T("MessageDetailsCopied"));
         output.Results.ClearRequested += async (_, _) => await ClearResultsAsync(editor);
         output.Results.NextPageRequested += async (_, _) => await ReadNextSqlResultPageAsync(editor);
-        output.Results.StopPagingRequested += async (_, _) => await CloseSqlResultPagesAsync(editor);
+        output.Results.PreviousPageRequested += (_, _) => ShowPreviousSqlResultPage(editor);
+        output.Results.StopPagingRequested += async (_, _) => await CloseSqlResultPagesAsync(editor, keepHistory: true);
         output.Results.CopyRowRequested += async row =>
             await CopyToClipboardAsync(row, T("CopyingResultRow"), T("ResultRowCopied"));
         return editor.Output = output;
@@ -240,6 +242,6 @@ public sealed partial class MainWindow
     private async Task FinishSqlQueuesAsync()
     {
         await Task.WhenAll(_sqlEditors.Select(editor => editor.QueueTask ?? Task.CompletedTask));
-        await Task.WhenAll(_sqlEditors.Select(CloseSqlResultPagesAsync));
+        await Task.WhenAll(_sqlEditors.Select(editor => CloseSqlResultPagesAsync(editor)));
     }
 }
