@@ -365,7 +365,9 @@
   <data name="EnableExperimentalFeatures" xml:space="preserve"><value>Enable experimental features</value></data>
   <data name="ExperimentalFeaturesHint" xml:space="preserve"><value>Enables the experimental optimized grid in SQL results and the Data tab.</value></data>
   <data name="SqlResultRowRange" xml:space="preserve"><value>Rows {0:N0}–{1:N0} · more available</value></data>
-  <data name="SqlResultFinalRowRange" xml:space="preserve"><value>Rows {0:N0}–{1:N0} · {1:N0} total</value></data>
+  <data name="SqlResultFinalRowRange" xml:space="preserve"><value>Rows {0:N0}–{1:N0} · {2:N0} total</value></data>
+  <data name="SqlResultCachedRowRange" xml:space="preserve"><value>Rows {0:N0}–{1:N0}</value></data>
+  <data name="PreviousSqlResultPageHint" xml:space="preserve"><value>Go back to a recent page. Up to four previous pages are kept in memory.</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Stop reading</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Run connection diagnostics</value></data>
   <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · started at {2:T} · {3}</value></data>

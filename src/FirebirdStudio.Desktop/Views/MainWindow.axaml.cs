@@ -1187,7 +1187,7 @@ public sealed partial class MainWindow : Window
             }
 
             await Task.WhenAll(_sqlEditors.Where(editor => editor.Pages?.ProfileId == profile.Id)
-                .Select(CloseSqlResultPagesAsync));
+                .Select(editor => CloseSqlResultPagesAsync(editor, keepHistory: true)));
             await _sessionManager.DisconnectAsync(profile.Id);
             if (SelectedConnection?.Id == profile.Id)
             {
@@ -2110,6 +2110,7 @@ public sealed partial class MainWindow : Window
             {
                 var pages = new SqlResultPages(_sessionManager, request, executionSql, _preferences.SqlResultPageSize);
                 editor.Pages = pages;
+                editor.PageHistory = new SqlResultPageHistory();
                 result = await pages.ReadAsync(cancellationToken);
                 if (!ReferenceEquals(editor.Pages, pages))
                     throw new OperationCanceledException();
