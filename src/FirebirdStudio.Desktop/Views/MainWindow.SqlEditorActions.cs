@@ -13,7 +13,6 @@ public sealed partial class MainWindow
     {
         this.FindControl<Button>("OpenSqlScriptButton")!.Click += async (_, _) => await OpenSqlScriptAsync();
         this.FindControl<MenuItem>("OpenSqlScriptMenuItem")!.Click += async (_, _) => await OpenSqlScriptAsync();
-        this.FindControl<MenuItem>("ExecuteIsqlFileMenuItem")!.Click += async (_, _) => await QueueIsqlFileAsync();
         ManualTransactionBox.Click += (_, _) =>
         {
             var editor = _displayedSqlEditor;

@@ -394,17 +394,6 @@
   <data name="SqlScriptCompletedExplicit" xml:space="preserve"><value>Script concluído. Comandos executados: {0}.</value></data>
   <data name="SqlScriptCancelledExplicit" xml:space="preserve"><value>Script cancelado. Comandos executados: {0} de {1}. Os commits anteriores continuam valendo.</value></data>
   <data name="SqlScriptFailedExplicit" xml:space="preserve"><value>Script interrompido perto do comando {0}/{1}, linha {2}. Comandos executados: {3}. Os commits anteriores continuam valendo.</value></data>
-  <data name="ExecuteIsqlFile" xml:space="preserve"><value>Executar arquivo com isql</value></data>
-  <data name="IsqlExecutable" xml:space="preserve"><value>Executável isql do Firebird</value></data>
-  <data name="IsqlExecutableRequired" xml:space="preserve"><value>Selecione o executável isql do Firebird em Configurações → Conexões.</value></data>
-  <data name="IsqlLocalFileRequired" xml:space="preserve"><value>Escolha um arquivo de script local para o isql conseguir abri-lo.</value></data>
-  <data name="IsqlSeparateTransaction" xml:space="preserve"><value>Faça Commit ou Rollback na aba antes de usar o isql, que abre sua própria conexão.</value></data>
-  <data name="IsqlDisconnectEmbedded" xml:space="preserve"><value>Desconecte o banco embarcado. Depois selecione o perfil e execute o arquivo com isql.</value></data>
-  <data name="IsqlRunningFile" xml:space="preserve"><value>O isql está executando {0} em {1}.</value></data>
-  <data name="IsqlOutput" xml:space="preserve"><value>Saída do isql</value></data>
-  <data name="IsqlErrorOutput" xml:space="preserve"><value>Diagnóstico do isql</value></data>
-  <data name="IsqlExitCode" xml:space="preserve"><value>O isql saiu com código {0}. Consulte o diagnóstico em Mensagens.</value></data>
-  <data name="IsqlCompleted" xml:space="preserve"><value>O isql concluiu a execução.</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Encerrar leitura</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Testar conexão</value></data>
   <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · início às {2:T} · {3}</value></data>

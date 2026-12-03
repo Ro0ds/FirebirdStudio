@@ -18,7 +18,6 @@ internal sealed record StudioPreferences(
     public bool ShowConnectionDialogsOnDoubleClick { get; init; }
     public int SqlResultPageSize { get; init; } = 500;
     public bool EnableExperimentalFeatures { get; init; }
-    public string? IsqlExecutablePath { get; init; }
 
     [JsonIgnore]
     public Key ExecuteSqlKey => SqlExecutionShortcuts.Resolve(ExecuteSqlShortcut);

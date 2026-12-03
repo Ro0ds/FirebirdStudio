@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using FirebirdStudio.Desktop.Services;
 using FirebirdStudio.Infrastructure.Connections;
 using static FirebirdStudio.Desktop.Services.StudioText;
@@ -10,7 +9,7 @@ namespace FirebirdStudio.Desktop.Views;
 
 internal sealed record SettingsChanges(Key ExecuteShortcut, string InterfaceLanguage, ThemeColorOverrides? Light,
     ThemeColorOverrides? Dark, bool DownloadAllEmbeddedEngines, bool ShowConnectionDialogsOnDoubleClick,
-    int SqlResultPageSize, bool EnableExperimentalFeatures, string? IsqlExecutablePath);
+    int SqlResultPageSize, bool EnableExperimentalFeatures);
 
 internal sealed partial class SettingsWindow : Window
 {
@@ -34,13 +33,6 @@ internal sealed partial class SettingsWindow : Window
         ShowConnectionDialogsBox.IsChecked = preferences.ShowConnectionDialogsOnDoubleClick;
         SqlResultPageSizeBox.Value = preferences.SqlResultPageSize;
         ExperimentalFeaturesBox.IsChecked = preferences.EnableExperimentalFeatures;
-        IsqlExecutableBox.Text = preferences.IsqlExecutablePath;
-        BrowseIsqlButton.Click += async (_, _) =>
-        {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = T("IsqlExecutable") });
-            if (files.FirstOrDefault()?.TryGetLocalPath() is { } path)
-                IsqlExecutableBox.Text = path;
-        };
         InterfaceLanguageBox.SelectedIndex = preferences.InterfaceLanguage == StudioText.Portuguese ? 1 : 0;
         ExecuteSqlShortcutBox.ItemsSource = SqlExecutionShortcuts.Options;
         ExecuteSqlShortcutBox.SelectedItem = preferences.ExecuteSqlKey;
@@ -171,8 +163,7 @@ internal sealed partial class SettingsWindow : Window
 
         Close(new SettingsChanges(shortcut, language, _appearance.CreateOverrides("Light", light.Palette),
             _appearance.CreateOverrides("Dark", dark.Palette), downloadAll, ShowConnectionDialogsBox.IsChecked == true,
-            (int)(SqlResultPageSizeBox.Value ?? 500), ExperimentalFeaturesBox.IsChecked == true,
-            string.IsNullOrWhiteSpace(IsqlExecutableBox.Text) ? null : IsqlExecutableBox.Text.Trim()));
+            (int)(SqlResultPageSizeBox.Value ?? 500), ExperimentalFeaturesBox.IsChecked == true));
     }
 
     private async Task<bool> DownloadEnginesAsync()

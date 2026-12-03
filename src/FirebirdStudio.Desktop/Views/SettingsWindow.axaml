@@ -32,11 +32,6 @@
         <StackPanel Spacing="8" Margin="0,10">
           <CheckBox x:Name="ShowConnectionDialogsBox" Content="{loc:StudioText ShowConnectionDialogsOnDoubleClick}" />
           <TextBlock Text="{loc:StudioText ShowConnectionDialogsOnDoubleClickHint}" TextWrapping="Wrap" />
-          <TextBlock Text="{loc:StudioText IsqlExecutable}" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBox x:Name="IsqlExecutableBox" AutomationProperties.Name="{loc:StudioText IsqlExecutable}" />
-            <Button Grid.Column="1" x:Name="BrowseIsqlButton" Classes="action" Content="{loc:StudioText Browse}" />
-          </Grid>
         </StackPanel>
       </TabItem>
       <TabItem Header="{loc:StudioText Results}">
