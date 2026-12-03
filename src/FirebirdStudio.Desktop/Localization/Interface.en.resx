@@ -363,7 +363,7 @@
   <data name="RowsShown" xml:space="preserve"><value>{0:N0} rows shown</value></data>
   <data name="SqlResultPageSize" xml:space="preserve"><value>Rows per page in the SQL editor</value></data>
   <data name="EnableExperimentalFeatures" xml:space="preserve"><value>Enable experimental features</value></data>
-  <data name="ExperimentalFeaturesHint" xml:space="preserve"><value>Enables the experimental optimized grid in the SQL editor results.</value></data>
+  <data name="ExperimentalFeaturesHint" xml:space="preserve"><value>Enables the experimental optimized grid in SQL results and the Data tab.</value></data>
   <data name="SqlResultRowRange" xml:space="preserve"><value>Rows {0:N0}–{1:N0} · more available</value></data>
   <data name="SqlResultFinalRowRange" xml:space="preserve"><value>Rows {0:N0}–{1:N0} · {1:N0} total</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Stop reading</value></data>

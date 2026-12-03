@@ -364,7 +364,7 @@
   <data name="RowsShown" xml:space="preserve"><value>{0:N0} linhas exibidas</value></data>
   <data name="SqlResultPageSize" xml:space="preserve"><value>Linhas por página no editor SQL</value></data>
   <data name="EnableExperimentalFeatures" xml:space="preserve"><value>Habilitar funções experimentais</value></data>
-  <data name="ExperimentalFeaturesHint" xml:space="preserve"><value>Ativa a grade otimizada experimental nos resultados do editor SQL.</value></data>
+  <data name="ExperimentalFeaturesHint" xml:space="preserve"><value>Ativa a grade otimizada experimental nos resultados SQL e na aba Dados.</value></data>
   <data name="SqlResultRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0} · mais disponíveis</value></data>
   <data name="SqlResultFinalRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0} · {1:N0} no total</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Encerrar leitura</value></data>

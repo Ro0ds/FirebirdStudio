@@ -402,7 +402,9 @@
                           <TextBlock x:Name="TableDataPageStatus" Text="{loc:StudioText NoRowsLoaded}" VerticalAlignment="Center" />
                         </StackPanel>
                       </Border>
-                      <TableView Grid.Row="1" x:CompileBindings="False" x:Name="TableDataGrid" CanUserResizeColumns="True" />
+                      <Grid Grid.Row="1" x:Name="TableDataGridHost">
+                        <TableView x:CompileBindings="False" x:Name="TableDataGrid" CanUserResizeColumns="True" />
+                      </Grid>
                     </Grid>
                   </TabItem>
                   <TabItem Header="{loc:StudioText Constraints}">

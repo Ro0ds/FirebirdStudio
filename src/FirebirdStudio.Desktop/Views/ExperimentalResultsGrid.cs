@@ -7,19 +7,19 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
-using FirebirdStudio.Application.Connections;
 using static FirebirdStudio.Desktop.Services.StudioText;
 
 namespace FirebirdStudio.Desktop.Views;
 
 internal sealed class ExperimentalResultsGrid : Grid
 {
-    private readonly Surface _surface = new();
+    private readonly Surface _surface;
     private readonly ScrollBar _horizontal = new() { Orientation = Orientation.Horizontal };
     private readonly ScrollBar _vertical = new() { Orientation = Orientation.Vertical };
 
-    public ExperimentalResultsGrid()
+    public ExperimentalResultsGrid(string accessibleName, bool sortable)
     {
+        _surface = new Surface(accessibleName, sortable);
         RowDefinitions = new RowDefinitions("*,Auto");
         ColumnDefinitions = new ColumnDefinitions("*,Auto");
         _surface.Horizontal = _horizontal;
@@ -43,8 +43,10 @@ internal sealed class ExperimentalResultsGrid : Grid
     public int SelectedIndex => _surface.Selection;
     public void NavigateToRow(int row) => _surface.Select(row);
     public void CopySelectedRow() => _surface.Copy();
-    public void ShowResult(SqlExecutionResult result, bool selectFirst) => _surface.Load(result, selectFirst);
-    public void Clear() => _surface.Load(null, false);
+    public void ShowRows(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows,
+        IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues = null, bool selectFirst = false) =>
+        _surface.Load(columns, rows, sortValues, selectFirst);
+    public void Clear() => ShowRows([], []);
 
     private sealed class Surface : Control
     {
@@ -55,7 +57,10 @@ internal sealed class ExperimentalResultsGrid : Grid
         private static readonly Typeface Font = Typeface.Default;
         private IBrush _textBrush = Brushes.Black;
         private readonly Dictionary<(string Text, double Width), TextLayout> _layouts = new();
-        private SqlExecutionResult? _page;
+        private readonly bool _sortable;
+        private IReadOnlyList<string> _columns = [];
+        private IReadOnlyList<IReadOnlyList<string>> _rows = [];
+        private IReadOnlyList<IReadOnlyList<IComparable?>>? _sortValues;
         private double[] _widths = [];
         private double[] _starts = [0];
         private int[]? _order;
@@ -68,13 +73,14 @@ internal sealed class ExperimentalResultsGrid : Grid
         public ScrollBar Horizontal { get; set; } = null!;
         public ScrollBar Vertical { get; set; } = null!;
         public int Selection { get; private set; } = -1;
-        public int RowCount => _page?.Rows.Count ?? 0;
+        public int RowCount => _rows.Count;
         public event Action? SelectionChanged;
 
-        public Surface()
+        public Surface(string accessibleName, bool sortable)
         {
+            _sortable = sortable;
             Focusable = true;
-            AutomationProperties.SetName(this, T("QueryResults"));
+            AutomationProperties.SetName(this, accessibleName);
             ActualThemeVariantChanged += (_, _) =>
             {
                 ClearLayouts();
@@ -88,15 +94,18 @@ internal sealed class ExperimentalResultsGrid : Grid
             ContextMenu.Opening += (_, _) => copy.IsEnabled = Selection >= 0;
         }
 
-        public void Load(SqlExecutionResult? page, bool selectFirst)
+        public void Load(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows,
+            IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues, bool selectFirst)
         {
-            var sameColumns = page is not null && _page is not null && _page.Columns.SequenceEqual(page.Columns);
-            _page = page;
+            var sameColumns = _columns.SequenceEqual(columns);
+            _columns = columns;
+            _rows = rows;
+            _sortValues = sortValues;
             ToolTip.SetIsOpen(this, false);
             ToolTip.SetTip(this, null);
             if (!sameColumns)
             {
-                _widths = Enumerable.Repeat(DefaultWidth, page?.Columns.Count ?? 0).ToArray();
+                _widths = Enumerable.Repeat(DefaultWidth, columns.Count).ToArray();
                 RebuildStarts();
                 Horizontal.Value = 0;
             }
@@ -113,7 +122,7 @@ internal sealed class ExperimentalResultsGrid : Grid
             base.Render(context);
             var surface = FindBrush("StudioSurfaceBrush", Brushes.White);
             context.DrawRectangle(surface, null, new Rect(Bounds.Size));
-            if (_page is null || _widths.Length == 0)
+            if (_widths.Length == 0)
                 return;
 
             var textBrush = FindBrush("StudioTextBrush", Brushes.Black);
@@ -150,7 +159,7 @@ internal sealed class ExperimentalResultsGrid : Grid
             for (var column = firstColumn; column <= lastColumn; column++)
             {
                 var x = _starts[column] - xOffset;
-                var title = _page.Columns[column];
+                var title = _columns[column];
                 if (column == _sortColumn)
                     title += _descending ? " ↓" : " ↑";
                 DrawText(context, title, x, 0, _widths[column], HeaderHeight);
@@ -232,16 +241,16 @@ internal sealed class ExperimentalResultsGrid : Grid
             return Math.Clamp(result < 0 ? ~result - 1 : result, 0, Math.Max(0, _widths.Length - 1));
         }
         private int RowAt(double y) => y < HeaderHeight ? -1 : (int)((y - HeaderHeight + Vertical.Value) / RowHeight);
-        public string ValueAt(int row, int column) => _page!.Rows[_order?[row] ?? row][column];
+        public string ValueAt(int row, int column) => _rows[_order?[row] ?? row][column];
 
         public void Sort(int column)
         {
-            if (_page is not { } page)
+            if (!_sortable)
                 return;
             var selected = Selection >= 0 ? _order?[Selection] ?? Selection : -1;
             _descending = _sortColumn == column && !_descending;
             _sortColumn = column;
-            IComparable? KeyAt(int index) => page.SortValues is { } keys ? keys[index][column] : page.Rows[index][column];
+            IComparable? KeyAt(int index) => _sortValues is { } keys ? keys[index][column] : _rows[index][column];
             var comparer = QueryResultsView.SortValueComparer;
             var indices = Enumerable.Range(0, RowCount);
             _order = (_descending ? indices.OrderByDescending(KeyAt, comparer) : indices.OrderBy(KeyAt, comparer)).ToArray();
@@ -298,12 +307,12 @@ internal sealed class ExperimentalResultsGrid : Grid
         public void Copy()
         {
             if (Selection >= 0)
-                CopyRequested?.Invoke(_page!.Rows[_order?[Selection] ?? Selection]);
+                CopyRequested?.Invoke(_rows[_order?[Selection] ?? Selection]);
         }
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
             base.OnPointerPressed(e);
-            if (_page is null || _widths.Length == 0)
+            if (_widths.Length == 0)
                 return;
             var point = e.GetPosition(this);
             if (point.Y < HeaderHeight && point.X + Horizontal.Value < _starts[^1] &&
@@ -332,7 +341,7 @@ internal sealed class ExperimentalResultsGrid : Grid
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             base.OnPointerMoved(e);
-            if (_page is null || _widths.Length == 0)
+            if (_widths.Length == 0)
                 return;
             var point = e.GetPosition(this);
             if (_resizeColumn >= 0)
