@@ -91,7 +91,7 @@ public sealed partial class QueryResultsView : UserControl
         if (_experimentalGrid is { } current)
             return current;
 
-        var grid = new ExperimentalResultsGrid();
+        var grid = new ExperimentalResultsGrid(T("QueryResults"), sortable: true);
         grid.CopyRequested += CopyRow;
         grid.SelectionChanged += UpdateCopyAvailability;
         _experimentalGrid = grid;
@@ -149,7 +149,7 @@ public sealed partial class QueryResultsView : UserControl
             QueryResultsGrid.IsVisible = false;
             var grid = GetExperimentalGrid();
             grid.IsVisible = true;
-            grid.ShowResult(result, nextPage);
+            grid.ShowRows(result.Columns, result.Rows, result.SortValues, selectFirst: nextPage);
         }
         else
         {
@@ -337,13 +337,6 @@ public sealed partial class QueryResultsView : UserControl
     private void CopyRow(ResultTableRow row) => CopyRow(row.Values);
 
     private void CopyRow(IReadOnlyList<string> values) =>
-        CopyRowRequested?.Invoke(string.Join('\t', values.Select(EscapeClipboardValue)));
-
-    private static string EscapeClipboardValue(string value)
-    {
-        if (value.AsSpan().IndexOfAny('\t', '\r', '\n') < 0 && !value.Contains('"'))
-            return value;
-        return $"\"{value.Replace("\"", "\"\"")}\"";
-    }
+        CopyRowRequested?.Invoke(ResultTable.FormatClipboardRow(values));
 
 }

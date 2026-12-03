@@ -11,6 +11,16 @@ internal sealed record ResultTableRow(string[] Values, IReadOnlyList<IComparable
 
 internal static class ResultTable
 {
+    public static string FormatClipboardRow(IReadOnlyList<string> values) =>
+        string.Join('\t', values.Select(EscapeClipboardValue));
+
+    private static string EscapeClipboardValue(string value)
+    {
+        if (value.AsSpan().IndexOfAny('\t', '\r', '\n') < 0 && !value.Contains('"'))
+            return value;
+        return $"\"{value.Replace("\"", "\"\"")}\"";
+    }
+
     public static ResultTableRow[] Populate(
         TableView grid,
         IReadOnlyList<string> columns,
