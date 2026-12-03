@@ -302,6 +302,7 @@ public sealed partial class MainWindow : Window
         _moveCategoryUpMenuItem.Click += OnMoveCategoryUpClick;
         _moveCategoryDownMenuItem.Click += OnMoveCategoryDownClick;
         _executeButton.Click += OnExecuteClick;
+        this.FindControl<MenuItem>("ExecuteSqlScriptMenuItem")!.Click += async (_, _) => await ExecuteSelectedSqlAsync(asScript: true);
         _cancelQueryButton.Click += OnCancelQueryClick;
         _executeQueryAction.Click += OnExecuteClick;
         this.FindControl<Button>("CancelQueryButton")!.Click += OnCancelQueryClick;
@@ -2012,7 +2013,7 @@ public sealed partial class MainWindow : Window
 
     private async void OnExecuteClick(object? sender, RoutedEventArgs e) => await ExecuteSelectedSqlAsync();
 
-    private async Task ExecuteSelectedSqlAsync()
+    private async Task ExecuteSelectedSqlAsync(bool asScript = false)
     {
         var editor = GetActiveSqlEditorTab();
         if (_sqlQueueClosed || editor.IsClosing)
@@ -2027,9 +2028,24 @@ public sealed partial class MainWindow : Window
         }
 
         string sql;
+        IReadOnlyList<FirebirdSqlScriptStatement>? script = null;
         try
         {
-            sql = GetSqlToExecute();
+            if (asScript)
+            {
+                var textEditor = editor.Editor;
+                var hasSelection = !string.IsNullOrWhiteSpace(textEditor.SelectedText);
+                sql = hasSelection ? textEditor.SelectedText : textEditor.Document.Text;
+                var firstLine = hasSelection ? textEditor.Document.GetLineByOffset(textEditor.SelectionStart).LineNumber : 1;
+                script = FirebirdSqlScriptParser.Parse(sql, firstLine);
+            }
+            else
+                sql = GetSqlToExecute();
+        }
+        catch (FirebirdSqlScriptParseException exception)
+        {
+            ReportError(T("ExecuteSqlScript"), T("SqlScriptParseError", exception.Line, exception.Message), editor);
+            return;
         }
         catch (InvalidOperationException exception)
         {
@@ -2037,13 +2053,15 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(sql))
+        if (string.IsNullOrWhiteSpace(sql) || script is { Count: 0 })
         {
             ReportInformation(T("SqlExecution"), T("NoSqlToExecute"));
             return;
         }
 
-        var parameterNames = FirebirdSqlParameterParser.FindNames(sql);
+        var parameterNames = script is null
+            ? FirebirdSqlParameterParser.FindNames(sql)
+            : script.SelectMany(FindScriptParameterNames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         IReadOnlyDictionary<string, object?>? parameterValues = null;
         if (parameterNames.Count > 0)
         {
@@ -2058,7 +2076,19 @@ public sealed partial class MainWindow : Window
         if (_sqlQueueClosed || editor.IsClosing || !_sqlEditors.Contains(editor))
             return;
 
-        editor.Pending.AddLast(new QueuedSqlExecution(session, sql, parameterValues));
+        editor.Pending.AddLast(new QueuedSqlExecution(session, sql, parameterValues)
+        {
+            Script = script?.Select(statement =>
+            {
+                var names = FindScriptParameterNames(statement);
+                return new SqlScriptCommand(names.Count > 0
+                        ? FirebirdSqlParameterParser.NormalizePlaceholders(statement.Sql)
+                        : statement.Sql,
+                    statement.Line,
+                    names.Count > 0 ? names.ToDictionary(name => name, name => parameterValues![name],
+                        StringComparer.OrdinalIgnoreCase) : null);
+            }).ToArray()
+        });
         if (editor.QueueTask is { IsCompleted: false })
         {
             UpdateSqlQueue();
@@ -2076,12 +2106,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static IReadOnlyList<string> FindScriptParameterNames(FirebirdSqlScriptStatement statement) =>
+        FirebirdSqlScriptParser.HasPsqlVariables(statement.Sql) ? [] : FirebirdSqlParameterParser.FindNames(statement.Sql);
+
     private async Task ExecuteQueuedSqlAsync(SqlEditorState editor, QueuedSqlExecution request)
     {
         var output = GetSqlOutput(editor);
         var profileId = request.Session.ProfileId;
         var sql = request.Sql;
-        var executionSql = FirebirdSqlParameterParser.NormalizePlaceholders(sql);
+        var script = request.Script;
+        var scriptCompleted = 0;
         using var measurement = PerformanceMeasurement.Start();
         var cancellation = new CancellationTokenSource();
         var cancellationToken = cancellation.Token;
@@ -2106,8 +2140,34 @@ public sealed partial class MainWindow : Window
             // A provider may block before returning an incomplete task, including
             // while starting a transaction or waiting for the statement result.
             SqlExecutionResult result;
-            if (SqlCompletionCatalog.IsSelect(sql))
+            if (script is not null)
             {
+                result = await Task.Run(() => _sessionManager.ExecuteScriptAsync(request.Session, script,
+                    async (index, commandResult) =>
+                    {
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            var command = script[index];
+                            var context = T("SqlScriptCommandProgress", index + 1, script.Count, command.Line);
+                            if (commandResult is null)
+                            {
+                                output.Messages.CurrentStatus.Text = context;
+                                return;
+                            }
+
+                            scriptCompleted = index + 1;
+                            if (SqlCompletionCatalog.MayChangeSchema(command.Sql))
+                            {
+                                _completionMetadataCache.Remove(profileId);
+                                _completionDomainCache.Remove(profileId);
+                            }
+                            AddMessage("Success", context, DescribeSqlResult(commandResult), editor);
+                        });
+                    }, cancellationToken), cancellationToken);
+            }
+            else if (SqlCompletionCatalog.IsSelect(sql))
+            {
+                var executionSql = FirebirdSqlParameterParser.NormalizePlaceholders(sql);
                 var pages = new SqlResultPages(_sessionManager, request, executionSql, _preferences.SqlResultPageSize);
                 editor.Pages = pages;
                 editor.PageHistory = new SqlResultPageHistory();
@@ -2118,21 +2178,18 @@ public sealed partial class MainWindow : Window
             else
             {
                 result = await Task.Run(
-                    () => _sessionManager.ExecuteSqlAsync(profileId, executionSql, cancellationToken, request.Parameters, request.Session, allowParallel: true),
+                    () => _sessionManager.ExecuteSqlAsync(profileId, FirebirdSqlParameterParser.NormalizePlaceholders(sql),
+                        cancellationToken, request.Parameters, request.Session, allowParallel: true),
                     cancellationToken);
             }
             measurement?.FinishDataRead();
             succeeded = true;
-            if (SqlCompletionCatalog.MayChangeSchema(sql))
+            if (script is null && SqlCompletionCatalog.MayChangeSchema(sql))
             {
                 _completionMetadataCache.Remove(profileId);
                 _completionDomainCache.Remove(profileId);
             }
-            outcome = result.Columns.Count > 0
-                ? T("RowsReturnedInTime", result.Rows.Count, result.Elapsed.TotalMilliseconds)
-                : result.RowsAffected >= 0
-                    ? T("RowsAffectedInTime", result.RowsAffected, result.Elapsed.TotalMilliseconds)
-                    : T("StatementTime", result.Elapsed.TotalMilliseconds);
+            outcome = script is null ? DescribeSqlResult(result) : T("SqlScriptCompleted", scriptCompleted);
             if (editor.Pages is { } resultPages)
                 await ShowSqlResultPageAsync(editor, resultPages, result);
             else
@@ -2150,20 +2207,23 @@ public sealed partial class MainWindow : Window
                 await ReportPerformanceAsync(measurement, workload, editor);
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (exception is OperationCanceledException ||
+            (script is not null && cancellationToken.IsCancellationRequested && exception is not AggregateException))
         {
             await CloseSqlResultPagesAsync(editor);
             cancelled = true;
-            outcome = T("QueryCancelledStatus");
+            outcome = script is null ? T("QueryCancelledStatus") : T("SqlScriptCancelled", scriptCompleted, script.Count);
             output.Results.ShowCancelled();
             ReportInformation(T("SqlExecution"), outcome, editor);
         }
         catch (Exception exception)
         {
             await CloseSqlResultPagesAsync(editor);
-            outcome = exception.Message;
+            outcome = script is null ? exception.Message :
+                T("SqlScriptFailed", Math.Min(scriptCompleted + 1, script.Count), script.Count,
+                    script[Math.Min(scriptCompleted, script.Count - 1)].Line, scriptCompleted);
             output.Results.ShowFailed();
-            ReportError(T("SqlExecutionRollback"), exception, editor: editor);
+            ReportError(script is null ? T("SqlExecutionRollback") : outcome, exception, editor: editor);
         }
         finally
         {
@@ -2192,6 +2252,12 @@ public sealed partial class MainWindow : Window
             UpdateActionAvailability();
         }
     }
+
+    private static string DescribeSqlResult(SqlExecutionResult result) => result.Columns.Count > 0
+        ? T("RowsReturnedInTime", result.Rows.Count, result.Elapsed.TotalMilliseconds)
+        : result.RowsAffected >= 0
+            ? T("RowsAffectedInTime", result.RowsAffected, result.Elapsed.TotalMilliseconds)
+            : T("StatementTime", result.Elapsed.TotalMilliseconds);
 
     private async Task<IReadOnlyDictionary<string, object?>?> ShowSqlParametersDialogAsync(IReadOnlyList<string> names)
     {

@@ -26,6 +26,8 @@ public sealed record SqlExecutionResult(
     public IReadOnlyList<IReadOnlyList<IComparable?>>? SortValues { get; init; }
 }
 
+public sealed record SqlScriptCommand(string Sql, int Line, IReadOnlyDictionary<string, object?>? Parameters);
+
 /// <summary>Owns long-lived Firebird sessions independently from connection testing.</summary>
 public interface IFirebirdSessionManager
 {
@@ -90,4 +92,8 @@ public interface IFirebirdSessionManager
         ConnectionSessionInfo session, string sql, IReadOnlyDictionary<string, object?>? parameters,
         int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
         CancellationToken cancellationToken);
+
+    Task<SqlExecutionResult> ExecuteScriptAsync(
+        ConnectionSessionInfo session, IReadOnlyList<SqlScriptCommand> commands,
+        Func<int, SqlExecutionResult?, Task> reportProgress, CancellationToken cancellationToken);
 }

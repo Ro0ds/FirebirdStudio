@@ -39,6 +39,7 @@ public sealed partial class MainWindow
         public ConnectionSessionInfo Session { get; } = session;
         public string Sql { get; } = sql;
         public IReadOnlyDictionary<string, object?>? Parameters { get; } = parameters;
+        public IReadOnlyList<SqlScriptCommand>? Script { get; init; }
         public CancellationTokenSource? Cancellation { get; set; }
         public Task CancellationRequest { get; set; } = Task.CompletedTask;
         public DateTimeOffset StartedAt { get; set; }

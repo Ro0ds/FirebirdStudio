@@ -5,7 +5,7 @@
 - Execute captures the SQL, its parameters, and the active connection session. Each editor runs its own FIFO queue. Different editors can execute concurrently, using temporary Firebird attachments when the primary connection is busy.
 - Each editor displays its latest results and its SQL messages. The footer opens **SQL queues**, where you can cancel a single query, stop a tab's queue, or stop all queues. Stopping a queue requests cancellation of its active query and removes its pending requests.
 - Catalog and table inspection use a separate Firebird attachment when the primary connection is busy. Firebird transaction locks and server load can still affect these reads.
-- Each execution submits one statement through the Firebird ADO.NET provider. Multi-statement scripts are not supported yet.
+- **Query → Execute** submits one statement through the Firebird ADO.NET provider. **Query → Execute SQL script** runs the selected text or the entire editor as a sequence of statements.
 - A provider transaction is opened for the statement. The transaction is committed after successful execution; rollback is attempted when execution fails or is cancelled.
 - The first result set is displayed in a read-only TableView. At most 500 rows and approximately 2 million characters are materialized; one additional row is read only to determine whether the result was truncated.
 - Text values are clipped to 4,000 characters in the preview. BLOB and ARRAY values are represented by placeholders to avoid eagerly materializing large values; other binary values are represented by a maximum 64-byte hexadecimal preview.
@@ -25,7 +25,7 @@
 
 ## Not yet supported
 
-Multi-statement scripts, multiple result sets, structured/editable result grids, query plans, and transaction controls (begin/commit/rollback as explicit editor commands) remain future work. Real-server tests are required across Firebird 2.5, 3, 4, and 5 before this phase can be considered complete.
+Multiple result sets, structured/editable result grids, query plans, and explicit editor transaction controls remain future work. Real-server validation across Firebird 2.5, 3, 4, and 5 is part of this phase.
 
 
 ## Result presentation and table inspection
@@ -37,6 +37,8 @@ Table selection opens a table-inspection tab containing field/domain/type/nullab
 The toolbar above the editor shows the active connection next to **Execute**, **Cancel**, and **Format SQL**. The output divider resizes Results and Messages while keeping room for the editor. SQL tabs and inspectors have distinct icons in a horizontally scrollable tab strip. Application, provider, and runtime versions are available in **Help → About Firebird Studio**.
 
 F9 executes the selected SQL text by default. With no selection, it executes the editor document when it contains one statement. If multiple statements are present, select one to execute. To choose a different key, open **File → Settings**, select a key under **Execute SQL**, and save. **Restore default** selects F9 again. The selected shortcut appears in **Query → Execute** and on the toolbar. Query history can be docked to the right or moved into a tab alongside the SQL editor.
+
+**Execute SQL script** accepts Firebird `SET TERM` directives for procedures, triggers, and other PSQL statements. Each script runs as one item in its editor queue on a dedicated Firebird attachment. The Studio commits each successful statement and stops at the first error or cancellation. Earlier commits remain in effect. Use the Messages pane to see command progress and the source line of an error. Results displays the final statement's result or summary. Scripts with explicit transaction commands or unsupported isql commands, such as `INPUT` and `OUTPUT`, are rejected during preflight.
 
 
 ## SQL autocomplete and table data browsing

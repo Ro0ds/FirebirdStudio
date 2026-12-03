@@ -369,6 +369,13 @@
   <data name="SqlResultFinalRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0} · {2:N0} no total</value></data>
   <data name="SqlResultCachedRowRange" xml:space="preserve"><value>Linhas {0:N0}–{1:N0}</value></data>
   <data name="PreviousSqlResultPageHint" xml:space="preserve"><value>Volta a uma página recente. Até quatro páginas anteriores são mantidas em memória.</value></data>
+  <data name="ExecuteSqlScript" xml:space="preserve"><value>Executar script SQL</value></data>
+  <data name="ExecuteSqlScriptHint" xml:space="preserve"><value>Executa a seleção ou todo o editor. Cada comando concluído é confirmado imediatamente.</value></data>
+  <data name="SqlScriptParseError" xml:space="preserve"><value>Linha {0}: {1}</value></data>
+  <data name="SqlScriptCommandProgress" xml:space="preserve"><value>Comando {0}/{1} do script · linha {2}</value></data>
+  <data name="SqlScriptCompleted" xml:space="preserve"><value>Script concluído. Comandos confirmados: {0}.</value></data>
+  <data name="SqlScriptCancelled" xml:space="preserve"><value>Script cancelado. Comandos confirmados: {0} de {1}.</value></data>
+  <data name="SqlScriptFailed" xml:space="preserve"><value>Script interrompido no comando {0}/{1}, linha {2}. Comandos já confirmados: {3}.</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Encerrar leitura</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Testar conexão</value></data>
   <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · início às {2:T} · {3}</value></data>

@@ -126,6 +126,7 @@ public sealed class FirebirdTcpIntegrationTests
                 new Dictionary<string, object?> { ["id"] = 7 });
             Assert.Equal("ação", Assert.Single(Assert.Single(result.Rows)));
             await VerifySqlResultPagesAsync(sessions, session.Session, ct);
+            await VerifySqlScriptAsync(sessions, session.Session, ct);
             await sessions.DisconnectAsync(profile.Id, ct);
             Assert.Empty(sessions.GetActiveSessions());
         }
@@ -161,6 +162,7 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.True(connected.Succeeded, connected.Message);
             Assert.NotNull(connected.Session);
             await VerifySqlResultPagesAsync(sessions, connected.Session, ct);
+            await VerifySqlScriptAsync(sessions, connected.Session, ct);
 
             using var closeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             closeTimeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -181,6 +183,60 @@ public sealed class FirebirdTcpIntegrationTests
         {
             FbConnection.DropDatabase(FirebirdConnectionStringFactory.Build(profile, password));
         }
+    }
+
+    private static async Task VerifySqlScriptAsync(
+        FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
+    {
+        static SqlScriptCommand[] Parse(string sql) =>
+            FirebirdSqlScriptParser.Parse(sql).Select(statement => new SqlScriptCommand(statement.Sql, statement.Line, null)).ToArray();
+
+        var script = Parse("""
+            CREATE TABLE STUDIO_SCRIPT_TEST (ID INTEGER NOT NULL CONSTRAINT PK_STUDIO_SCRIPT_TEST PRIMARY KEY);
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (1);
+            SET TERM ^ ;
+            CREATE PROCEDURE STUDIO_SCRIPT_PROC RETURNS (N INTEGER) AS
+            BEGIN
+                SELECT COUNT(*) FROM STUDIO_SCRIPT_TEST INTO :N;
+                SUSPEND;
+            END^
+            SET TERM ; ^
+            SELECT N FROM STUDIO_SCRIPT_PROC;
+            """);
+        var progress = new List<(int Index, bool Completed)>();
+        var result = await sessions.ExecuteScriptAsync(session, script, (index, commandResult) =>
+        {
+            progress.Add((index, commandResult is not null));
+            return Task.CompletedTask;
+        }, ct);
+        Assert.Equal("1", Assert.Single(Assert.Single(result.Rows)));
+        Assert.Equal(Enumerable.Range(0, 4).SelectMany(index => new[] { (index, false), (index, true) }), progress);
+
+        var started = new List<int>();
+        var failure = await Record.ExceptionAsync(() => sessions.ExecuteScriptAsync(session,
+            Parse("""
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (2);
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (1);
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (3);
+                """), (index, commandResult) =>
+            {
+                if (commandResult is null) started.Add(index);
+                return Task.CompletedTask;
+            }, ct));
+        Assert.NotNull(failure);
+        Assert.Contains("PK_STUDIO_SCRIPT_TEST", failure.Message);
+        Assert.Equal([0, 1], started);
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sessions.ExecuteScriptAsync(session,
+            Parse("""
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (4);
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (5);
+                """),
+            (index, commandResult) => index == 0 && commandResult is not null ? cancellation.CancelAsync() : Task.CompletedTask,
+            cancellation.Token));
+        var remaining = await sessions.ExecuteSqlAsync(session.ProfileId, "SELECT ID FROM STUDIO_SCRIPT_TEST ORDER BY ID", ct);
+        Assert.Equal(new[] { "1", "2", "4" }, remaining.Rows.Select(row => Assert.Single(row)));
     }
 
     private static async Task VerifySqlResultPagesAsync(
