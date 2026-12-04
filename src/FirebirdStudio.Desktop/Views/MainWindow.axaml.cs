@@ -1597,12 +1597,15 @@ public sealed partial class MainWindow : Window
             case "Foreign key" when item.ParentName is not null:
             case "Constraint column" when item.ParentName is not null:
             case "Constraint group" when item.ParentName is not null:
+            case "Check source" when item.ParentName is not null:
+            case "View relation" when item.ParentName is not null:
             case "View source" when item.ParentName is not null:
                 var relationKind = item.ParentKind ?? (item.Kind == "View source" ? "Views" : GetOwningRelationKind(item.ParentName));
                 await ShowTableDetailsAsync(new DatabaseMetadataObject(
                     relationKind, item.ParentName, null, T("OpenedFromMetadata", item.Kind.ToLowerInvariant(), item.Name)));
                 return;
             case "Index segment" when item.ParentName is not null:
+            case "Index expression" when item.ParentName is not null:
                 await ShowMetadataObjectDetailsAsync(new DatabaseMetadataObject(
                     "Indexes", item.ParentName, null, T("OpenedFromIndex", item.Name)));
                 return;
@@ -1614,6 +1617,7 @@ public sealed partial class MainWindow : Window
                         "Procedures", item.ParentName, null, T("OpenedFromMetadata", item.Kind.ToLowerInvariant(), item.Name)));
                 return;
             case "Trigger source":
+            case "Trigger properties":
                 if (item.ParentName is not null)
                     await ShowMetadataObjectDetailsAsync(new DatabaseMetadataObject(
                         "Triggers", item.ParentName, null, T("OpenedFromTrigger")));
@@ -1629,6 +1633,9 @@ public sealed partial class MainWindow : Window
             case "Triggers":
             case "Indexes":
             case "Domains":
+            case "Functions":
+            case "Udfs":
+            case "NativeFunctions":
                 await ShowMetadataObjectDetailsAsync(item);
                 return;
         }
@@ -3266,6 +3273,9 @@ public sealed partial class MainWindow : Window
         {
             var details = await Task.Run(
                 () => _sessionManager.GetMetadataObjectDetailsAsync(profile.Id, item.Kind, item.Name));
+            if (SelectedConnection?.Id != profile.Id)
+                return;
+            UpdateMetadataObjectNode(item, item with { Children = details });
             var panel = new StackPanel { Spacing = 8, Margin = new Avalonia.Thickness(12) };
             panel.Children.Add(new TextBlock
             {
@@ -3295,7 +3305,16 @@ public sealed partial class MainWindow : Window
                     FontWeight = FontWeight.SemiBold,
                     Margin = new Avalonia.Thickness(0, 6, 0, 0)
                 });
-                if (detail.Kind is "Procedure source" or "Trigger source" or "View source" or "Domain default" or "Domain validation")
+                if (detail.Kind == "Function documentation" && Uri.TryCreate(detail.Details, UriKind.Absolute, out var documentation))
+                {
+                    panel.Children.Add(new HyperlinkButton { Content = documentation.Host, NavigateUri = documentation });
+                }
+                else if (detail.Kind == "Function signature")
+                {
+                    panel.Children.Add(CreateReadOnlySqlEditor(detail.Details, 72));
+                }
+                else if (detail.Kind is "Procedure source" or "Trigger source" or "View source" or "Domain default" or "Domain validation" or
+                    "Function source" or "Index expression")
                 {
                     panel.Children.Add(new ScrollViewer
                     {
@@ -3372,6 +3391,7 @@ public sealed partial class MainWindow : Window
         "Triggers" => T("Trigger"),
         "Indexes" => T("Index"),
         "Domains" => T("Domain"),
+        "Functions" or "Udfs" or "NativeFunctions" => StudioText.MetadataCategoryName(kind),
         _ => kind
     };
 
