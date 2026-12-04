@@ -271,6 +271,10 @@ public sealed class FirebirdTcpIntegrationTests
         var substring = await Details("NativeFunctions", "SUBSTRING");
         Assert.Contains(substring, item => item.Name == "Syntax" && item.Details.Contains("FOR length"));
         Assert.Contains(substring, item => item.Name == "Purpose" && item.Details.Contains("one-based"));
+        var acos = await Details("NativeFunctions", "ACOS");
+        Assert.Contains(acos, item => item.Name == "Purpose" && item.Details.Contains("radians"));
+        Assert.Contains(acos, item => item.Name == "Syntax" && item.Details.Contains("DOUBLE PRECISION"));
+        Assert.Contains(acos, item => item.Name == "Example" && item.Details.Contains("ACOS(0)"));
         Assert.Contains(await sessions.SearchMetadataAsync(session.ProfileId, "ABS", ct, "NativeFunctions"),
             item => item.Name == "ABS");
         var modernNative = await sessions.SearchMetadataAsync(session.ProfileId, "BASE64_ENCODE", ct, "NativeFunctions");

@@ -81,6 +81,35 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 "SUBSTRING" => ("Extracts characters starting at a one-based position. FOR sets the length; without it, the result extends to the end.",
                     "SUBSTRING(text FROM start_position [FOR length])", "SELECT SUBSTRING('Firebird' FROM 2 FOR 3) FROM RDB$DATABASE; -- ire"),
                 "ABS" => ("Returns the absolute value of a number.", "ABS(number)", "SELECT ABS(-5) FROM RDB$DATABASE; -- 5"),
+                "ACOS" => ("Returns the angle in radians whose cosine is the input, which must be between -1 and 1.",
+                    "ACOS(number) → DOUBLE PRECISION", "SELECT ACOS(0) FROM RDB$DATABASE; -- approximately 1.5708"),
+                "ASIN" => ("Returns the angle in radians whose sine is the input, which must be between -1 and 1.",
+                    "ASIN(number)", "SELECT ASIN(0) FROM RDB$DATABASE; -- 0"),
+                "ATAN" => ("Returns the angle in radians whose tangent is the input.",
+                    "ATAN(number)", "SELECT ATAN(1) FROM RDB$DATABASE; -- approximately 0.7854"),
+                "ATAN2" => ("Returns the angle in radians for the point (x, y), using both signs to select the quadrant.",
+                    "ATAN2(y, x)", "SELECT ATAN2(1, 0) FROM RDB$DATABASE; -- approximately 1.5708"),
+                "COS" => ("Returns the cosine of an angle in radians.", "COS(radians)", "SELECT COS(0) FROM RDB$DATABASE; -- 1"),
+                "SIN" => ("Returns the sine of an angle in radians.", "SIN(radians)", "SELECT SIN(0) FROM RDB$DATABASE; -- 0"),
+                "TAN" => ("Returns the tangent of an angle in radians.", "TAN(radians)", "SELECT TAN(0) FROM RDB$DATABASE; -- 0"),
+                "COT" => ("Returns the cotangent of an angle in radians.", "COT(radians)", "SELECT COT(PI() / 4) FROM RDB$DATABASE; -- approximately 1"),
+                "COSH" => ("Returns the hyperbolic cosine.", "COSH(number)", "SELECT COSH(0) FROM RDB$DATABASE; -- 1"),
+                "SINH" => ("Returns the hyperbolic sine.", "SINH(number)", "SELECT SINH(0) FROM RDB$DATABASE; -- 0"),
+                "TANH" => ("Returns the hyperbolic tangent.", "TANH(number)", "SELECT TANH(0) FROM RDB$DATABASE; -- 0"),
+                "CEIL" or "CEILING" => ("Rounds up to the nearest integer.", $"{name}(number)", $"SELECT {name}(-1.2) FROM RDB$DATABASE; -- -1"),
+                "FLOOR" => ("Rounds down to the nearest integer.", "FLOOR(number)", "SELECT FLOOR(-1.2) FROM RDB$DATABASE; -- -2"),
+                "ROUND" => ("Rounds to the nearest value at the requested decimal scale.", "ROUND(number [, scale])", "SELECT ROUND(1.234, 2) FROM RDB$DATABASE; -- 1.23"),
+                "TRUNC" => ("Discards digits past the requested decimal scale, towards zero.", "TRUNC(number [, scale])", "SELECT TRUNC(-1.239, 2) FROM RDB$DATABASE; -- -1.23"),
+                "EXP" => ("Raises Euler's number to the input power.", "EXP(exponent)", "SELECT EXP(0) FROM RDB$DATABASE; -- 1"),
+                "LN" => ("Returns the natural logarithm of a positive number.", "LN(number)", "SELECT LN(1) FROM RDB$DATABASE; -- 0"),
+                "LOG" => ("Returns the logarithm of a number using the supplied base.", "LOG(base, number)", "SELECT LOG(2, 8) FROM RDB$DATABASE; -- 3"),
+                "LOG10" => ("Returns the base-10 logarithm of a positive number.", "LOG10(number)", "SELECT LOG10(100) FROM RDB$DATABASE; -- 2"),
+                "MOD" => ("Returns the remainder after division.", "MOD(dividend, divisor)", "SELECT MOD(7, 3) FROM RDB$DATABASE; -- 1"),
+                "PI" => ("Returns the constant pi.", "PI()", "SELECT PI() FROM RDB$DATABASE;"),
+                "POWER" => ("Raises a number to a power.", "POWER(base, exponent)", "SELECT POWER(2, 3) FROM RDB$DATABASE; -- 8"),
+                "RAND" => ("Returns a pseudo-random number between zero and one.", "RAND()", "SELECT RAND() FROM RDB$DATABASE;"),
+                "SIGN" => ("Returns -1 for a negative number, 0 for zero, or 1 for a positive number.", "SIGN(number)", "SELECT SIGN(-25) FROM RDB$DATABASE; -- -1"),
+                "SQRT" => ("Returns the square root of a non-negative number.", "SQRT(number)", "SELECT SQRT(9) FROM RDB$DATABASE; -- 3"),
                 "LEFT" => ("Returns the requested number of characters from the start of a string.", "LEFT(text, length)", "SELECT LEFT('Firebird', 4) FROM RDB$DATABASE; -- Fire"),
                 "RIGHT" => ("Returns the requested number of characters from the end of a string.", "RIGHT(text, length)", "SELECT RIGHT('Firebird', 4) FROM RDB$DATABASE; -- bird"),
                 "CHAR_LENGTH" or "CHARACTER_LENGTH" => ("Counts the characters in a string.", $"{name}(text)", $"SELECT {name}('Firebird') FROM RDB$DATABASE; -- 8"),
@@ -97,10 +126,12 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 entries.Add(new("Function signature", "Syntax", name, usage.Item2));
                 entries.Add(new("Function signature", "Example", name, usage.Item3));
             }
-            entries.Add(new("Function documentation", "Firebird language reference", name,
-                name.Equals("SUBSTRING", StringComparison.OrdinalIgnoreCase)
-                    ? "https://firebirdsql.org/refdocs/langrefupd25-intfunc-substring.html"
-                    : "https://firebirdsql.org/en/reference-manuals/"));
+            entries.Add(new("Function documentation", "Firebird language reference", name, name.ToUpperInvariant() switch
+            {
+                "SUBSTRING" => "https://firebirdsql.org/refdocs/langrefupd25-intfunc-substring.html",
+                "ACOS" => "https://www.firebirdsql.org/file/documentation/pdf/en/refdocs/fblangref25/firebird-25-language-reference.pdf#page=314",
+                _ => "https://firebirdsql.org/en/reference-manuals/"
+            }));
             return entries;
         }
 
