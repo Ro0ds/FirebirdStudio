@@ -126,6 +126,7 @@ public sealed class FirebirdTcpIntegrationTests
                 new Dictionary<string, object?> { ["id"] = 7 });
             Assert.Equal("ação", Assert.Single(Assert.Single(result.Rows)));
             await VerifySqlResultPagesAsync(sessions, session.Session, ct);
+            await VerifyRoutineMetadataAsync(sessions, session.Session, ct);
             await VerifySqlScriptAsync(sessions, session.Session, ct);
             await VerifyManualTransactionsAsync(sessions, session.Session, ct);
             await sessions.DisconnectAsync(profile.Id, ct);
@@ -163,6 +164,7 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.True(connected.Succeeded, connected.Message);
             Assert.NotNull(connected.Session);
             await VerifySqlResultPagesAsync(sessions, connected.Session, ct);
+            await VerifyRoutineMetadataAsync(sessions, connected.Session, ct);
             await VerifySqlScriptAsync(sessions, connected.Session, ct);
             await VerifyManualTransactionsAsync(sessions, connected.Session, ct);
 
@@ -228,6 +230,53 @@ public sealed class FirebirdTcpIntegrationTests
         }
         var committed = await sessions.ExecuteSqlAsync(session.ProfileId, query, ct);
         Assert.Equal(new[] { "1", "2" }, committed.Rows.Select(row => Assert.Single(row)));
+    }
+
+    private static async Task VerifyRoutineMetadataAsync(
+        FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
+    {
+        Task<SqlExecutionResult> Execute(string sql) => sessions.ExecuteSqlAsync(session.ProfileId, sql, ct);
+        Task<IReadOnlyList<DatabaseMetadataObject>> Details(string kind, string name) =>
+            sessions.GetMetadataObjectDetailsAsync(session.ProfileId, kind, name, ct);
+        var legacy = session.ServerVersion.Contains("V2.5", StringComparison.OrdinalIgnoreCase);
+        var category = legacy ? "Udfs" : "Functions";
+        const string name = "STUDIO_TEST_FUNCTION";
+        await Execute(legacy
+            ? $"DECLARE EXTERNAL FUNCTION {name} INTEGER RETURNS INTEGER BY VALUE ENTRY_POINT 'abs' MODULE_NAME 'ib_udf'"
+            : $"CREATE FUNCTION {name} (N INTEGER) RETURNS INTEGER AS BEGIN RETURN N + 1; END");
+        var counts = await sessions.GetMetadataAsync(session.ProfileId, ct);
+        Assert.True(Assert.Single(counts, item => item.Name == category).TotalObjectCount > 0);
+        Assert.Contains(await sessions.GetMetadataPageAsync(session.ProfileId, category, 0, 200, ct),
+            item => item.Name == name);
+        Assert.Contains(await sessions.GetMetadataPageAsync(session.ProfileId, "NativeFunctions", 0, 1, ct),
+            item => item.Kind == "__LoadMore");
+        var found = await sessions.SearchMetadataAsync(session.ProfileId, name, ct, category);
+        Assert.Equal(name, Assert.Single(found).Name);
+        var routine = await Details(category, name);
+        Assert.Contains(routine, item => legacy ? item.Name == "Module" && item.Details == "ib_udf" :
+            item.Kind == "Function source" && item.Details.Contains("RETURN N + 1"));
+        Assert.Contains(await sessions.SearchMetadataAsync(session.ProfileId, "ABS", ct, "NativeFunctions"),
+            item => item.Name == "ABS");
+        var modernNative = await sessions.SearchMetadataAsync(session.ProfileId, "BASE64_ENCODE", ct, "NativeFunctions");
+        if (session.ServerVersion.Contains("V4.", StringComparison.OrdinalIgnoreCase) ||
+            session.ServerVersion.Contains("V5.", StringComparison.OrdinalIgnoreCase))
+            Assert.Single(modernNative);
+        else
+            Assert.Empty(modernNative);
+
+        await Execute("CREATE TABLE STUDIO_META_T (ID INTEGER, CONSTRAINT STUDIO_META_CHECK CHECK (ID > 0))");
+        await Execute("CREATE INDEX STUDIO_META_INDEX ON STUDIO_META_T COMPUTED BY (ID + 1)");
+        await Execute("CREATE VIEW STUDIO_META_VIEW AS SELECT ID FROM STUDIO_META_T");
+        await Execute("CREATE TRIGGER STUDIO_META_TRIGGER FOR STUDIO_META_T ACTIVE BEFORE INSERT AS BEGIN NEW.ID = NEW.ID; END");
+        var table = await Details("Tables", "STUDIO_META_T");
+        var check = Assert.Single(Assert.Single(table, detail => detail.Kind == "Constraint group").Children!,
+            item => item.Name == "STUDIO_META_CHECK");
+        Assert.Contains(check.Children!, item => item.Kind == "Check source" && item.Details.Contains("ID > 0"));
+        Assert.Contains(await Details("Indexes", "STUDIO_META_INDEX"),
+            item => item.Kind == "Index expression" && item.Details.Contains("ID + 1"));
+        Assert.Contains(await Details("Views", "STUDIO_META_VIEW"), item => item.Kind == "View relation" && item.Name == "STUDIO_META_T");
+        Assert.Contains(await Details("Triggers", "STUDIO_META_TRIGGER"),
+            item => item.Kind == "Trigger properties" && item.Details.Contains("STUDIO_META_T"));
     }
 
     private static async Task VerifySqlScriptAsync(

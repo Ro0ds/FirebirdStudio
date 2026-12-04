@@ -558,4 +558,7 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="ScriptBatchInvalidOrder" xml:space="preserve"><value>{0} deve vir antes de {1}. Remova a dependência se essa ordem for intencional.</value></data>
   <data name="ScriptBatchSkipped" xml:space="preserve"><value>Pulado. Pré-requisitos sem sucesso: {0}.</value></data>
   <data name="ScriptBatchModeChanged" xml:space="preserve"><value>O modo de transação da aba mudou. Abra o lote novamente.</value></data>
+  <data name="Functions" xml:space="preserve"><value>Funções</value></data>
+  <data name="Udfs" xml:space="preserve"><value>Funções externas (UDFs)</value></data>
+  <data name="NativeFunctions" xml:space="preserve"><value>Funções nativas</value></data>
 </root>

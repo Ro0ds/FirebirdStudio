@@ -7,7 +7,7 @@ public static class FirebirdDdlPreview
     public static string FormatSource(string kind, string? source) => kind switch
     {
         "View source" => FirebirdSqlFormatter.Format(source),
-        "Trigger source" or "Procedure source" => FirebirdSqlFormatter.FormatProceduralSource(source),
+        "Trigger source" or "Procedure source" or "Function source" => FirebirdSqlFormatter.FormatProceduralSource(source),
         _ => source ?? string.Empty
     };
 

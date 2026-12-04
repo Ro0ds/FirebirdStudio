@@ -272,6 +272,9 @@
                 <ComboBoxItem Content="{loc:StudioText Triggers}" Tag="Triggers" />
                 <ComboBoxItem Content="{loc:StudioText Indexes}" Tag="Indexes" />
                 <ComboBoxItem Content="{loc:StudioText Domains}" Tag="Domains" />
+                <ComboBoxItem Content="{loc:StudioText Functions}" Tag="Functions" />
+                <ComboBoxItem Content="{loc:StudioText Udfs}" Tag="Udfs" />
+                <ComboBoxItem Content="{loc:StudioText NativeFunctions}" Tag="NativeFunctions" />
               </ComboBox>
               <Menu Grid.Column="1" VerticalAlignment="Center">
                 <MenuItem Header="{loc:StudioText Organize}" x:Name="OrganizeMetadataMenuItem" IsEnabled="False">
