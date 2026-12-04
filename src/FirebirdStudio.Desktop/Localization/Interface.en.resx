@@ -547,4 +547,13 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="FirebirdDownloadTlsFailed" xml:space="preserve"><value>Could not establish a secure connection to GitHub to download the Firebird engine. {0}</value></data>
   <data name="FirebirdDownloadCancelled" xml:space="preserve"><value>Engine download cancelled.</value></data>
   <data name="ExternalFirebirdLibrary" xml:space="preserve"><value>Use an external client library</value></data>
+  <data name="ExecuteScriptBatch" xml:space="preserve"><value>Execute SQL files in batch</value></data>
+  <data name="ScriptBatchMoveUp" xml:space="preserve"><value>Move up</value></data>
+  <data name="ScriptBatchMoveDown" xml:space="preserve"><value>Move down</value></data>
+  <data name="ScriptBatchOrder" xml:space="preserve"><value>Execution order</value></data>
+  <data name="ScriptBatchHint" xml:space="preserve"><value>Order the files and select which scripts must succeed before each file runs. Independent scripts continue after a failure.</value></data>
+  <data name="ScriptBatchPrerequisites" xml:space="preserve"><value>Prerequisites for {0}</value></data>
+  <data name="ScriptBatchInvalidOrder" xml:space="preserve"><value>{0} must come before {1}. Remove the dependency if this order is intentional.</value></data>
+  <data name="ScriptBatchSkipped" xml:space="preserve"><value>Skipped. Prerequisites did not succeed: {0}.</value></data>
+  <data name="ScriptBatchModeChanged" xml:space="preserve"><value>The tab’s transaction mode changed. Open the batch again.</value></data>
 </root>

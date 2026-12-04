@@ -44,6 +44,8 @@ In automatic mode, each successful command is committed. Enable **Manual transac
 
 An automatic-mode script with `COMMIT [WORK]` or `ROLLBACK [WORK]` groups statements into transactions ending at those commands. A successful script commits its final group. An error or cancellation rolls back the open group and preserves earlier commits. In manual mode, use the toolbar to decide when to finish the transaction.
 
+**Query → Execute SQL files in batch** opens multiple files on the selected connection. Reorder the files and mark each file's success prerequisites. Every prerequisite must appear earlier in the order. The editor checks the scripts and collects parameter values before queuing any of them. The queue runs one file at a time in the current tab's transaction mode. Failure or cancellation skips dependent files and leaves independent files eligible to run. Messages identifies each file and explains skipped entries. In manual mode, successful execution leaves changes pending until Commit.
+
 
 ## SQL autocomplete and table data browsing
 

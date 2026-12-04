@@ -2084,17 +2084,13 @@ public sealed partial class MainWindow : Window
 
         editor.Pending.AddLast(new QueuedSqlExecution(session, sql, parameterValues)
         {
-            Script = script?.Select(statement =>
-            {
-                var names = FindScriptParameterNames(statement);
-                return new SqlScriptCommand(names.Count > 0
-                        ? FirebirdSqlParameterParser.NormalizePlaceholders(statement.Sql)
-                        : statement.Sql,
-                    statement.Line,
-                    names.Count > 0 ? names.ToDictionary(name => name, name => parameterValues![name],
-                        StringComparer.OrdinalIgnoreCase) : null, statement.Control);
-            }).ToArray()
+            Script = script is null ? null : BindScriptCommands(script, parameterValues)
         });
+        await StartSqlQueueAsync(editor);
+    }
+
+    private async Task StartSqlQueueAsync(SqlEditorState editor)
+    {
         if (editor.QueueTask is { IsCompleted: false })
         {
             UpdateSqlQueue();
@@ -2118,6 +2114,7 @@ public sealed partial class MainWindow : Window
     private async Task ExecuteQueuedSqlAsync(SqlEditorState editor, QueuedSqlExecution request)
     {
         var output = GetSqlOutput(editor);
+        var context = request.BatchFileName ?? T("SqlExecution");
         var profileId = request.Session.ProfileId;
         var sql = request.Sql;
         var script = request.Script;
@@ -2159,10 +2156,12 @@ public sealed partial class MainWindow : Window
                         await Dispatcher.UIThread.InvokeAsync(() =>
                         {
                             var command = script[index];
-                            var context = T("SqlScriptCommandProgress", index + 1, script.Count, command.Line);
+                            var commandContext = T("SqlScriptCommandProgress", index + 1, script.Count, command.Line);
+                            if (request.BatchFileName is { } fileName)
+                                commandContext = $"{fileName} · {commandContext}";
                             if (commandResult is null)
                             {
-                                output.Messages.CurrentStatus.Text = context;
+                                output.Messages.CurrentStatus.Text = commandContext;
                                 return;
                             }
 
@@ -2178,7 +2177,7 @@ public sealed partial class MainWindow : Window
                                 SqlScriptTransactionControl.Rollback => T("SqlTransactionRolledBack"),
                                 _ => DescribeSqlResult(commandResult)
                             };
-                            AddMessage("Success", context, details, editor);
+                            AddMessage("Success", commandContext, details, editor);
                         });
                     }, cancellationToken, transaction), cancellationToken);
             }
@@ -2217,8 +2216,8 @@ public sealed partial class MainWindow : Window
             else
                 output.Results.ShowResult(result);
             output.Messages.CurrentStatus.Text = outcome;
-            AddMessage("Success", T("SqlExecution"), outcome, editor);
-            SelectSqlOutputTab(editor, showMessages: false);
+            AddMessage("Success", context, outcome, editor);
+            SelectSqlOutputTab(editor, showMessages: request.BatchFileName is not null);
             if (ReferenceEquals(_displayedSqlEditor, editor))
                 ShowFooterNotification(T("QuerySucceeded"), "success");
             if (measurement is not null && result.Columns.Count > 0)
@@ -2233,25 +2232,29 @@ public sealed partial class MainWindow : Window
             (script is not null && cancellationToken.IsCancellationRequested && exception is not AggregateException))
         {
             await CloseSqlResultPagesAsync(editor);
+            succeeded = false;
             cancelled = true;
             outcome = script is null ? T("QueryCancelledStatus") :
                 T(manual ? "SqlScriptCancelledManual" : hasBoundaries ? "SqlScriptCancelledExplicit" : "SqlScriptCancelled",
                     scriptCompleted, script.Count);
             output.Results.ShowCancelled();
-            ReportInformation(T("SqlExecution"), outcome, editor);
+            ReportInformation(context, outcome, editor);
         }
         catch (Exception exception)
         {
             await CloseSqlResultPagesAsync(editor);
+            succeeded = false;
             outcome = script is null ? exception.Message :
                 T(manual ? "SqlScriptFailedManual" : hasBoundaries ? "SqlScriptFailedExplicit" : "SqlScriptFailed",
                     Math.Min(scriptCompleted + 1, script.Count), script.Count,
                     script[Math.Min(scriptCompleted, script.Count - 1)].Line, scriptCompleted);
             output.Results.ShowFailed();
-            ReportError(script is null ? T(manual ? "SqlExecution" : "SqlExecutionRollback") : outcome, exception, editor: editor);
+            ReportError(request.BatchFileName is not null ? $"{context} · {outcome}" :
+                script is null ? T(manual ? "SqlExecution" : "SqlExecutionRollback") : outcome, exception, editor: editor);
         }
         finally
         {
+            request.Succeeded = succeeded;
             await request.CancellationRequest;
             editor.Running = null;
             request.Cancellation = null;
@@ -2284,7 +2287,7 @@ public sealed partial class MainWindow : Window
             ? T("RowsAffectedInTime", result.RowsAffected, result.Elapsed.TotalMilliseconds)
             : T("StatementTime", result.Elapsed.TotalMilliseconds);
 
-    private async Task<IReadOnlyDictionary<string, object?>?> ShowSqlParametersDialogAsync(IReadOnlyList<string> names)
+    private async Task<IReadOnlyDictionary<string, object?>?> ShowSqlParametersDialogAsync(IReadOnlyList<string> names, string? fileName = null)
     {
         (string Id, string Label)[] parameterTypes =
         [
@@ -2324,7 +2327,7 @@ public sealed partial class MainWindow : Window
         var execute = new Button { Content = T("Execute"), MinWidth = 90 };
         var dialog = new Window
         {
-            Title = T("SqlParameters"),
+            Title = fileName is null ? T("SqlParameters") : $"{T("SqlParameters")} · {fileName}",
             Width = 560,
             Height = Math.Min(620, 170 + names.Count * 48),
             MinHeight = 220,
