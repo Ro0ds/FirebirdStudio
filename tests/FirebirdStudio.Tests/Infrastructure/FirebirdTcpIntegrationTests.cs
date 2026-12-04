@@ -255,6 +255,22 @@ public sealed class FirebirdTcpIntegrationTests
         var routine = await Details(category, name);
         Assert.Contains(routine, item => legacy ? item.Name == "Module" && item.Details == "ib_udf" :
             item.Kind == "Function source" && item.Details.Contains("RETURN N + 1"));
+        Assert.Contains(routine, item => item.Name == "Signature" && item.Details.Contains("RETURNS INTEGER"));
+        if (!legacy)
+            Assert.Contains(routine, item => item.Name == "DDL preview" && item.Details.Contains("CREATE FUNCTION") &&
+                item.Details.Contains("RETURN N + 1"));
+        if (legacy)
+        {
+            await Execute("DECLARE EXTERNAL FUNCTION SUBSTR CSTRING(80), SMALLINT, SMALLINT " +
+                "RETURNS CSTRING(80) FREE_IT ENTRY_POINT 'IB_UDF_substr' MODULE_NAME 'ib_udf'");
+            var substr = await Details("Udfs", "SUBSTR");
+            Assert.Contains(substr, item => item.Name == "Purpose" && item.Details.Contains("end position"));
+            Assert.Contains(substr, item => item.Name == "DDL preview" && item.Details.Contains("DECLARE EXTERNAL FUNCTION") &&
+                item.Details.Contains("CSTRING(80)") && item.Details.Contains("FREE_IT"));
+        }
+        var substring = await Details("NativeFunctions", "SUBSTRING");
+        Assert.Contains(substring, item => item.Name == "Syntax" && item.Details.Contains("FOR length"));
+        Assert.Contains(substring, item => item.Name == "Purpose" && item.Details.Contains("one-based"));
         Assert.Contains(await sessions.SearchMetadataAsync(session.ProfileId, "ABS", ct, "NativeFunctions"),
             item => item.Name == "ABS");
         var modernNative = await sessions.SearchMetadataAsync(session.ProfileId, "BASE64_ENCODE", ct, "NativeFunctions");

@@ -208,8 +208,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
             if (IsCatalogFunction(kind))
                 return await ReadFunctionDetailsAsync(kind, name, cancellationToken).ConfigureAwait(false);
             if (kind.Equals("NativeFunctions", StringComparison.OrdinalIgnoreCase))
-                return [new DatabaseMetadataObject("Function property", "Firebird", name,
-                    $"Built-in function in the Firebird {ServerVersion} reference catalog.")];
+                return ReadNativeFunctionDetails(name);
             if (string.Equals(kind, "Indexes", StringComparison.OrdinalIgnoreCase))
             {
                 const string indexSql =

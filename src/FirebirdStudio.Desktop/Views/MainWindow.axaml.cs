@@ -3305,7 +3305,15 @@ public sealed partial class MainWindow : Window
                     FontWeight = FontWeight.SemiBold,
                     Margin = new Avalonia.Thickness(0, 6, 0, 0)
                 });
-                if (detail.Kind is "Procedure source" or "Trigger source" or "View source" or "Domain default" or "Domain validation" or
+                if (detail.Kind == "Function documentation" && Uri.TryCreate(detail.Details, UriKind.Absolute, out var documentation))
+                {
+                    panel.Children.Add(new HyperlinkButton { Content = documentation.Host, NavigateUri = documentation });
+                }
+                else if (detail.Kind == "Function signature")
+                {
+                    panel.Children.Add(CreateReadOnlySqlEditor(detail.Details, 72));
+                }
+                else if (detail.Kind is "Procedure source" or "Trigger source" or "View source" or "Domain default" or "Domain validation" or
                     "Function source" or "Index expression")
                 {
                     panel.Children.Add(new ScrollViewer
