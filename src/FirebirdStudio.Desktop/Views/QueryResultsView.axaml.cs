@@ -49,6 +49,7 @@ public sealed partial class QueryResultsView : UserControl
 
     internal event EventHandler? ClearRequested;
     internal event EventHandler? NextPageRequested;
+    internal event EventHandler? PreviousPageRequested;
     internal event EventHandler? StopPagingRequested;
     internal event Action<string>? CopyRowRequested;
 
@@ -57,6 +58,7 @@ public sealed partial class QueryResultsView : UserControl
         InitializeComponent();
         ClearResultsButton.Click += (_, _) => ClearRequested?.Invoke(this, EventArgs.Empty);
         NextResultPageButton.Click += (_, _) => NextPageRequested?.Invoke(this, EventArgs.Empty);
+        PreviousResultPageButton.Click += (_, _) => PreviousPageRequested?.Invoke(this, EventArgs.Empty);
         StopResultPagingButton.Click += (_, _) => StopPagingRequested?.Invoke(this, EventArgs.Empty);
         FirstResultRowButton.Click += (_, _) => NavigateToRow(0);
         LastResultRowButton.Click += (_, _) => NavigateToRow(RowCount - 1);
@@ -109,26 +111,33 @@ public sealed partial class QueryResultsView : UserControl
 
     internal void ShowFailed() => ShowStatus(Status.Failed, T("ExecutionFailed"));
 
-    internal void SetPageNavigation(bool canAdvance, bool isOpen, bool loading = false)
+    internal void SetPageNavigation(bool canGoBack, bool canAdvance, bool isOpen, bool loading = false)
     {
-        ResultPageActions.IsVisible = isOpen;
+        ResultPageActions.IsVisible = canGoBack || canAdvance || isOpen;
+        PreviousResultPageButton.IsEnabled = canGoBack;
         NextResultPageButton.IsEnabled = canAdvance;
         NextResultPageButton.Content = T(loading ? "Loading" : "Next");
+        StopResultPagingButton.IsVisible = isOpen;
     }
 
-    internal void ShowResult(SqlExecutionResult result, long first = 0, long last = 0)
+    internal void UpdateResultPageSummary(long first, long last, long? totalRows, bool canAdvance)
+    {
+        ResultsSummary.Text = totalRows is { } total ? T("SqlResultFinalRowRange", first, last, total) :
+            T(canAdvance ? "SqlResultRowRange" : "SqlResultCachedRowRange", first, last);
+    }
+
+    internal void ShowResult(SqlExecutionResult result, long first = 0)
     {
         var summary = T("StatementCompleted");
         if (result.Columns.Count > 0)
         {
+            var changingPage = first > 0 && _currentResult is not null;
             _currentResult = result;
-            DisplayResultGrid(result, first > 1);
+            DisplayResultGrid(result, changingPage);
             var count = result.Rows.Count;
             summary = result.HasMoreRows
                 ? T(count == 1 ? "OneRowShown" : "RowsShown", count)
                 : T(count == 1 ? "OneRowReturned" : "RowsReturned", count);
-            if (first > 0 && (first > 1 || result.HasMoreRows))
-                summary = T(result.HasMoreRows ? "SqlResultRowRange" : "SqlResultFinalRowRange", first, last);
         }
         else if (result.RowsAffected >= 0)
         {

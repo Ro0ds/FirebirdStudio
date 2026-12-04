@@ -46,8 +46,10 @@ No phase is complete merely because its UI exists. Each phase requires acceptanc
 - [x] Persist top-level metadata category ordering; moving a category keeps its children attached.
 - [x] Persist light/dark theme selection.
 - [x] Page domain metadata in batches of 200; request more objects on demand instead of rendering the full catalog at once.
-- [ ] Add expression/source details for CHECK constraints and expression indexes.
-- [ ] Add object-specific child nodes for triggers and views.
+- [x] Show catalog source for CHECK constraints and expression indexes.
+- [x] Show trigger properties and source, and the base relations referenced by views.
+- [x] Browse and search stored functions, legacy external UDFs, and a version-aware reference list of built-in Firebird functions.
+- [ ] Validate the expanded metadata scenario on Firebird 3 and repeat the full TCP/IP matrix.
 - [ ] Verify catalog queries against real Firebird 2.5, 3, 4, and 5 databases.
 
 The explorer remains read-only. It does not execute user SQL or modify database metadata. Packaged procedure names are not yet disambiguated; additional object-specific navigation remains future work.

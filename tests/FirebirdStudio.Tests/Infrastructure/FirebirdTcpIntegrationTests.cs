@@ -126,6 +126,9 @@ public sealed class FirebirdTcpIntegrationTests
                 new Dictionary<string, object?> { ["id"] = 7 });
             Assert.Equal("ação", Assert.Single(Assert.Single(result.Rows)));
             await VerifySqlResultPagesAsync(sessions, session.Session, ct);
+            await VerifyRoutineMetadataAsync(sessions, session.Session, ct);
+            await VerifySqlScriptAsync(sessions, session.Session, ct);
+            await VerifyManualTransactionsAsync(sessions, session.Session, ct);
             await sessions.DisconnectAsync(profile.Id, ct);
             Assert.Empty(sessions.GetActiveSessions());
         }
@@ -161,9 +164,14 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.True(connected.Succeeded, connected.Message);
             Assert.NotNull(connected.Session);
             await VerifySqlResultPagesAsync(sessions, connected.Session, ct);
+            await VerifyRoutineMetadataAsync(sessions, connected.Session, ct);
+            await VerifySqlScriptAsync(sessions, connected.Session, ct);
+            await VerifyManualTransactionsAsync(sessions, connected.Session, ct);
 
             using var closeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             closeTimeout.CancelAfter(TimeSpan.FromSeconds(10));
+            await using var pending = await sessions.OpenEditorTransactionAsync(connected.Session, closeTimeout.Token);
+            await pending.ExecuteAsync("INSERT INTO STUDIO_TX_TEST (ID) VALUES (4)", null, closeTimeout.Token);
             var firstPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var reading = sessions.ReadSqlPagesAsync(connected.Session,
                 "SELECT RDB$RELATION_NAME FROM RDB$RELATIONS", null, 1, async (_, token) =>
@@ -176,11 +184,196 @@ public sealed class FirebirdTcpIntegrationTests
             await sessions.DisconnectAsync(profile.Id, closeTimeout.Token);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
             Assert.Empty(sessions.GetActiveSessions());
+            Assert.False(pending.IsOpen);
+            Assert.True((await sessions.ConnectAsync(profile, password, closeTimeout.Token)).Succeeded);
+            var rows = await sessions.ExecuteSqlAsync(profile.Id, "SELECT ID FROM STUDIO_TX_TEST ORDER BY ID", closeTimeout.Token);
+            Assert.Equal(new[] { "1", "2" }, rows.Rows.Select(row => Assert.Single(row)));
         }
         finally
         {
             FbConnection.DropDatabase(FirebirdConnectionStringFactory.Build(profile, password));
         }
+    }
+
+    private static async Task VerifyManualTransactionsAsync(
+        FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
+    {
+        await sessions.ExecuteSqlAsync(session.ProfileId,
+            "CREATE TABLE STUDIO_TX_TEST (ID INTEGER NOT NULL PRIMARY KEY)", ct);
+        const string query = "SELECT ID FROM STUDIO_TX_TEST ORDER BY ID";
+        await using (var transaction = await sessions.OpenEditorTransactionAsync(session, ct))
+        {
+            await transaction.ExecuteAsync("INSERT INTO STUDIO_TX_TEST (ID) VALUES (1)", null, ct);
+            var script = new[]
+            {
+                new SqlScriptCommand("INSERT INTO STUDIO_TX_TEST (ID) VALUES (2)", 1, null),
+                new SqlScriptCommand(query, 2, null)
+            };
+            var inside = await sessions.ExecuteScriptAsync(session, script, (_, _) => Task.CompletedTask, ct, transaction);
+            Assert.Equal(new[] { "1", "2" }, inside.Rows.Select(row => Assert.Single(row)));
+            Assert.Empty((await sessions.ExecuteSqlAsync(session.ProfileId, query, ct)).Rows);
+            var preview = await transaction.ReadPagesAsync(query, null, 1, (_, _) => Task.FromResult(false), ct);
+            Assert.True(preview.HasMoreRows);
+            await transaction.FinishAsync(commit: true);
+            Assert.False(transaction.IsOpen);
+        }
+        await using (var transaction = await sessions.OpenEditorTransactionAsync(session, ct))
+        {
+            await transaction.ExecuteAsync("INSERT INTO STUDIO_TX_TEST (ID) VALUES (3)", null, ct);
+            var second = await sessions.OpenEditorTransactionAsync(session, ct);
+            await using (second)
+            {
+                var isolated = await second.ExecuteAsync(query, null, ct);
+                Assert.Equal(new[] { "1", "2" }, isolated.Rows.Select(row => Assert.Single(row)));
+            }
+            await transaction.FinishAsync(commit: false);
+        }
+        var committed = await sessions.ExecuteSqlAsync(session.ProfileId, query, ct);
+        Assert.Equal(new[] { "1", "2" }, committed.Rows.Select(row => Assert.Single(row)));
+    }
+
+    private static async Task VerifyRoutineMetadataAsync(
+        FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
+    {
+        Task<SqlExecutionResult> Execute(string sql) => sessions.ExecuteSqlAsync(session.ProfileId, sql, ct);
+        Task<IReadOnlyList<DatabaseMetadataObject>> Details(string kind, string name) =>
+            sessions.GetMetadataObjectDetailsAsync(session.ProfileId, kind, name, ct);
+        var legacy = session.ServerVersion.Contains("V2.5", StringComparison.OrdinalIgnoreCase);
+        var category = legacy ? "Udfs" : "Functions";
+        const string name = "STUDIO_TEST_FUNCTION";
+        await Execute(legacy
+            ? $"DECLARE EXTERNAL FUNCTION {name} INTEGER RETURNS INTEGER BY VALUE ENTRY_POINT 'abs' MODULE_NAME 'ib_udf'"
+            : $"CREATE FUNCTION {name} (N INTEGER) RETURNS INTEGER AS BEGIN RETURN N + 1; END");
+        var counts = await sessions.GetMetadataAsync(session.ProfileId, ct);
+        Assert.True(Assert.Single(counts, item => item.Name == category).TotalObjectCount > 0);
+        Assert.Contains(await sessions.GetMetadataPageAsync(session.ProfileId, category, 0, 200, ct),
+            item => item.Name == name);
+        Assert.Contains(await sessions.GetMetadataPageAsync(session.ProfileId, "NativeFunctions", 0, 1, ct),
+            item => item.Kind == "__LoadMore");
+        var found = await sessions.SearchMetadataAsync(session.ProfileId, name, ct, category);
+        Assert.Equal(name, Assert.Single(found).Name);
+        var routine = await Details(category, name);
+        Assert.Contains(routine, item => legacy ? item.Name == "Module" && item.Details == "ib_udf" :
+            item.Kind == "Function source" && item.Details.Contains("RETURN N + 1"));
+        Assert.Contains(routine, item => item.Name == "Signature" && item.Details.Contains("RETURNS INTEGER"));
+        if (!legacy)
+            Assert.Contains(routine, item => item.Name == "DDL preview" && item.Details.Contains("CREATE FUNCTION") &&
+                item.Details.Contains("RETURN N + 1"));
+        if (legacy)
+        {
+            await Execute("DECLARE EXTERNAL FUNCTION SUBSTR CSTRING(80), SMALLINT, SMALLINT " +
+                "RETURNS CSTRING(80) FREE_IT ENTRY_POINT 'IB_UDF_substr' MODULE_NAME 'ib_udf'");
+            var substr = await Details("Udfs", "SUBSTR");
+            Assert.Contains(substr, item => item.Name == "Purpose" && item.Details.Contains("end position"));
+            Assert.Contains(substr, item => item.Name == "DDL preview" && item.Details.Contains("DECLARE EXTERNAL FUNCTION") &&
+                item.Details.Contains("CSTRING(80)") && item.Details.Contains("FREE_IT"));
+        }
+        var substring = await Details("NativeFunctions", "SUBSTRING");
+        Assert.Contains(substring, item => item.Name == "Syntax" && item.Details.Contains("FOR length"));
+        Assert.Contains(substring, item => item.Name == "Purpose" && item.Details.Contains("one-based"));
+        var acos = await Details("NativeFunctions", "ACOS");
+        Assert.Contains(acos, item => item.Name == "Purpose" && item.Details.Contains("radians"));
+        Assert.Contains(acos, item => item.Name == "Syntax" && item.Details.Contains("DOUBLE PRECISION"));
+        Assert.Contains(acos, item => item.Name == "Example" && item.Details.Contains("ACOS(0)"));
+        Assert.Contains(await sessions.SearchMetadataAsync(session.ProfileId, "ABS", ct, "NativeFunctions"),
+            item => item.Name == "ABS");
+        var modernNative = await sessions.SearchMetadataAsync(session.ProfileId, "BASE64_ENCODE", ct, "NativeFunctions");
+        if (session.ServerVersion.Contains("V4.", StringComparison.OrdinalIgnoreCase) ||
+            session.ServerVersion.Contains("V5.", StringComparison.OrdinalIgnoreCase))
+            Assert.Single(modernNative);
+        else
+            Assert.Empty(modernNative);
+
+        await Execute("CREATE TABLE STUDIO_META_T (ID INTEGER, CONSTRAINT STUDIO_META_CHECK CHECK (ID > 0))");
+        await Execute("CREATE INDEX STUDIO_META_INDEX ON STUDIO_META_T COMPUTED BY (ID + 1)");
+        await Execute("CREATE VIEW STUDIO_META_VIEW AS SELECT ID FROM STUDIO_META_T");
+        await Execute("CREATE TRIGGER STUDIO_META_TRIGGER FOR STUDIO_META_T ACTIVE BEFORE INSERT AS BEGIN NEW.ID = NEW.ID; END");
+        var table = await Details("Tables", "STUDIO_META_T");
+        var check = Assert.Single(Assert.Single(table, detail => detail.Kind == "Constraint group").Children!,
+            item => item.Name == "STUDIO_META_CHECK");
+        Assert.Contains(check.Children!, item => item.Kind == "Check source" && item.Details.Contains("ID > 0"));
+        Assert.Contains(await Details("Indexes", "STUDIO_META_INDEX"),
+            item => item.Kind == "Index expression" && item.Details.Contains("ID + 1"));
+        Assert.Contains(await Details("Views", "STUDIO_META_VIEW"), item => item.Kind == "View relation" && item.Name == "STUDIO_META_T");
+        Assert.Contains(await Details("Triggers", "STUDIO_META_TRIGGER"),
+            item => item.Kind == "Trigger properties" && item.Details.Contains("STUDIO_META_T"));
+    }
+
+    private static async Task VerifySqlScriptAsync(
+        FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
+    {
+        static SqlScriptCommand[] Parse(string sql) =>
+            FirebirdSqlScriptParser.Parse(sql).Select(statement => new SqlScriptCommand(statement.Sql, statement.Line, null, statement.Control)).ToArray();
+
+        var script = Parse("""
+            CREATE TABLE STUDIO_SCRIPT_TEST (ID INTEGER NOT NULL CONSTRAINT PK_STUDIO_SCRIPT_TEST PRIMARY KEY);
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (1);
+            SET TERM ^ ;
+            CREATE PROCEDURE STUDIO_SCRIPT_PROC RETURNS (N INTEGER) AS
+            BEGIN
+                SELECT COUNT(*) FROM STUDIO_SCRIPT_TEST INTO :N;
+                SUSPEND;
+            END^
+            SET TERM ; ^
+            SELECT N FROM STUDIO_SCRIPT_PROC;
+            """);
+        var progress = new List<(int Index, bool Completed)>();
+        var result = await sessions.ExecuteScriptAsync(session, script, (index, commandResult) =>
+        {
+            progress.Add((index, commandResult is not null));
+            return Task.CompletedTask;
+        }, ct);
+        Assert.Equal("1", Assert.Single(Assert.Single(result.Rows)));
+        Assert.Equal(Enumerable.Range(0, 4).SelectMany(index => new[] { (index, false), (index, true) }), progress);
+
+        var started = new List<int>();
+        var failure = await Record.ExceptionAsync(() => sessions.ExecuteScriptAsync(session,
+            Parse("""
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (2);
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (1);
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (3);
+                """), (index, commandResult) =>
+            {
+                if (commandResult is null) started.Add(index);
+                return Task.CompletedTask;
+            }, ct));
+        Assert.NotNull(failure);
+        Assert.Contains("PK_STUDIO_SCRIPT_TEST", failure.Message);
+        Assert.Equal([0, 1], started);
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sessions.ExecuteScriptAsync(session,
+            Parse("""
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (4);
+                INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (5);
+                """),
+            (index, commandResult) => index == 0 && commandResult is not null ? cancellation.CancelAsync() : Task.CompletedTask,
+            cancellation.Token));
+        var remaining = await sessions.ExecuteSqlAsync(session.ProfileId, "SELECT ID FROM STUDIO_SCRIPT_TEST ORDER BY ID", ct);
+        Assert.Equal(new[] { "1", "2", "4" }, remaining.Rows.Select(row => Assert.Single(row)));
+
+        var bounded = await sessions.ExecuteScriptAsync(session, Parse("""
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (10);
+            COMMIT WORK;
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (11);
+            ROLLBACK;
+            SELECT ID FROM STUDIO_SCRIPT_TEST WHERE ID >= 10 ORDER BY ID;
+            COMMIT;
+            """), (_, _) => Task.CompletedTask, ct);
+        Assert.Equal("10", Assert.Single(Assert.Single(bounded.Rows)));
+
+        var failedSegment = await Record.ExceptionAsync(() => sessions.ExecuteScriptAsync(session, Parse("""
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (12);
+            COMMIT;
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (13);
+            INSERT INTO STUDIO_SCRIPT_TEST (ID) VALUES (1);
+            COMMIT;
+            """), (_, _) => Task.CompletedTask, ct));
+        Assert.NotNull(failedSegment);
+        Assert.Contains("PK_STUDIO_SCRIPT_TEST", failedSegment.Message);
+        var persisted = await sessions.ExecuteSqlAsync(session.ProfileId,
+            "SELECT ID FROM STUDIO_SCRIPT_TEST WHERE ID >= 10 ORDER BY ID", ct);
+        Assert.Equal(new[] { "10", "12" }, persisted.Rows.Select(row => Assert.Single(row)));
     }
 
     private static async Task VerifySqlResultPagesAsync(

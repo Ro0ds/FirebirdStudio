@@ -1,5 +1,6 @@
 using FirebirdStudio.Core.Connections;
 using FirebirdStudio.Core.Database;
+using FirebirdStudio.Application.Sql;
 
 namespace FirebirdStudio.Application.Connections;
 
@@ -24,6 +25,18 @@ public sealed record SqlExecutionResult(
 {
     /// <summary>Comparable values for the materialized cells, with null for SQL NULL or unavailable values.</summary>
     public IReadOnlyList<IReadOnlyList<IComparable?>>? SortValues { get; init; }
+}
+
+public sealed record SqlScriptCommand(string Sql, int Line, IReadOnlyDictionary<string, object?>? Parameters,
+    SqlScriptTransactionControl Control = SqlScriptTransactionControl.None);
+
+public interface ISqlEditorTransaction : IAsyncDisposable
+{
+    bool IsOpen { get; }
+    Task<SqlExecutionResult> ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken);
+    Task<SqlExecutionResult> ReadPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
+        Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage, CancellationToken cancellationToken);
+    Task FinishAsync(bool commit);
 }
 
 /// <summary>Owns long-lived Firebird sessions independently from connection testing.</summary>
@@ -90,4 +103,11 @@ public interface IFirebirdSessionManager
         ConnectionSessionInfo session, string sql, IReadOnlyDictionary<string, object?>? parameters,
         int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
         CancellationToken cancellationToken);
+
+    Task<SqlExecutionResult> ExecuteScriptAsync(
+        ConnectionSessionInfo session, IReadOnlyList<SqlScriptCommand> commands,
+        Func<int, SqlExecutionResult?, Task> reportProgress, CancellationToken cancellationToken,
+        ISqlEditorTransaction? transaction = null);
+
+    Task<ISqlEditorTransaction> OpenEditorTransactionAsync(ConnectionSessionInfo session, CancellationToken cancellationToken);
 }

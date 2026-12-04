@@ -31,7 +31,8 @@ internal static class StudioText
     public static string MetadataCategoryName(string category) => category switch
     {
         "Column" => T("Columns"),
-        "Tables" or DatabaseMetadataObject.SystemTablesKind or "Views" or "Procedures" or "Triggers" or "Indexes" or "Domains" => T(category),
+        "Tables" or DatabaseMetadataObject.SystemTablesKind or "Views" or "Procedures" or "Triggers" or "Indexes" or "Domains" or
+            "Functions" or "Udfs" or "NativeFunctions" => T(category),
         _ => category
     };
 }

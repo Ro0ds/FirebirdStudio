@@ -5,8 +5,8 @@
 - Execute captures the SQL, its parameters, and the active connection session. Each editor runs its own FIFO queue. Different editors can execute concurrently, using temporary Firebird attachments when the primary connection is busy.
 - Each editor displays its latest results and its SQL messages. The footer opens **SQL queues**, where you can cancel a single query, stop a tab's queue, or stop all queues. Stopping a queue requests cancellation of its active query and removes its pending requests.
 - Catalog and table inspection use a separate Firebird attachment when the primary connection is busy. Firebird transaction locks and server load can still affect these reads.
-- Each execution submits one statement through the Firebird ADO.NET provider. Multi-statement scripts are not supported yet.
-- A provider transaction is opened for the statement. The transaction is committed after successful execution; rollback is attempted when execution fails or is cancelled.
+- **Query → Execute** submits one statement through the Firebird ADO.NET provider. **Query → Execute SQL script** runs the selected text or the entire editor as a sequence of statements.
+- In automatic mode, a provider transaction is opened for each statement. Successful execution commits it. Failures and cancellations trigger rollback.
 - The first result set is displayed in a read-only TableView. At most 500 rows and approximately 2 million characters are materialized; one additional row is read only to determine whether the result was truncated.
 - Text values are clipped to 4,000 characters in the preview. BLOB and ARRAY values are represented by placeholders to avoid eagerly materializing large values; other binary values are represented by a maximum 64-byte hexadecimal preview.
 - Named parameters written as `:PARAMETER_NAME` are detected outside SQL string literals, quoted identifiers, and comments. Before execution, a dialog asks for each value and its type (Text, Integer, Decimal, Date, Time, Timestamp, Boolean, or NULL). Placeholders are normalized for the Firebird ADO.NET provider and values are bound as parameters; they are not interpolated into SQL text.
@@ -25,7 +25,7 @@
 
 ## Not yet supported
 
-Multi-statement scripts, multiple result sets, structured/editable result grids, query plans, and transaction controls (begin/commit/rollback as explicit editor commands) remain future work. Real-server tests are required across Firebird 2.5, 3, 4, and 5 before this phase can be considered complete.
+Multiple result sets, structured/editable result grids, and query plans remain future work. Real-server validation across Firebird 2.5, 3, 4, and 5 is part of this phase.
 
 
 ## Result presentation and table inspection
@@ -37,6 +37,14 @@ Table selection opens a table-inspection tab containing field/domain/type/nullab
 The toolbar above the editor shows the active connection next to **Execute**, **Cancel**, and **Format SQL**. The output divider resizes Results and Messages while keeping room for the editor. SQL tabs and inspectors have distinct icons in a horizontally scrollable tab strip. Application, provider, and runtime versions are available in **Help → About Firebird Studio**.
 
 F9 executes the selected SQL text by default. With no selection, it executes the editor document when it contains one statement. If multiple statements are present, select one to execute. To choose a different key, open **File → Settings**, select a key under **Execute SQL**, and save. **Restore default** selects F9 again. The selected shortcut appears in **Query → Execute** and on the toolbar. Query history can be docked to the right or moved into a tab alongside the SQL editor.
+
+**File → Open SQL script** or **Ctrl+O** loads a file into a script tab with a distinct icon. Execute runs the selected part or the entire script in that tab. **Query → Execute SQL script** also runs a script written in a regular SQL tab. Scripts accept Firebird `SET TERM`, run as one item in the editor queue, and stop at the first error or cancellation. Messages shows the command and source line, and Results shows the final SQL statement's result or summary. Unsupported isql commands such as `INPUT` and `OUTPUT` are identified during preflight.
+
+In automatic mode, each successful command is committed. Enable **Manual transaction** to share one transaction across SQL statements and scripts in the tab. **Commit** confirms its pending changes and **Rollback** reverts them. An error stops the script and leaves the open transaction for the user to resolve. Closing the tab, disconnecting its database, or exiting the app rolls back pending changes. Commit and Rollback close any open results cursor before resolving the transaction.
+
+An automatic-mode script with `COMMIT [WORK]` or `ROLLBACK [WORK]` groups statements into transactions ending at those commands. A successful script commits its final group. An error or cancellation rolls back the open group and preserves earlier commits. In manual mode, use the toolbar to decide when to finish the transaction.
+
+**Query → Execute SQL files in batch** opens multiple files on the selected connection. Reorder the files and mark each file's success prerequisites. Every prerequisite must appear earlier in the order. The editor checks the scripts and collects parameter values before queuing any of them. The queue runs one file at a time in the current tab's transaction mode. Failure or cancellation skips dependent files and leaves independent files eligible to run. Messages identifies each file and explains skipped entries. In manual mode, successful execution leaves changes pending until Commit.
 
 
 ## SQL autocomplete and table data browsing

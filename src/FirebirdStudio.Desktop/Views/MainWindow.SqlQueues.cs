@@ -18,10 +18,16 @@ public sealed partial class MainWindow
         public AvaloniaEdit.TextEditor Editor { get; } = editor;
         public SqlEditorOutput? Output { get; set; }
         public SqlResultPages? Pages { get; set; }
+        public SqlResultPageHistory? PageHistory { get; set; }
         public LinkedList<QueuedSqlExecution> Pending { get; } = new();
         public QueuedSqlExecution? Running { get; set; }
         public Task? QueueTask { get; set; }
         public bool IsClosing { get; set; }
+        public bool IsScript { get; set; }
+        public bool ManualTransactions { get; set; }
+        public bool FinishingTransaction { get; set; }
+        public ISqlEditorTransaction? Transaction { get; set; }
+        public ConnectionSessionInfo? TransactionSession { get; set; }
     }
 
     private sealed class SqlEditorOutput
@@ -38,6 +44,10 @@ public sealed partial class MainWindow
         public ConnectionSessionInfo Session { get; } = session;
         public string Sql { get; } = sql;
         public IReadOnlyDictionary<string, object?>? Parameters { get; } = parameters;
+        public IReadOnlyList<SqlScriptCommand>? Script { get; init; }
+        public string? BatchFileName { get; init; }
+        public IReadOnlyList<QueuedSqlExecution> Prerequisites { get; init; } = [];
+        public bool Succeeded { get; set; }
         public CancellationTokenSource? Cancellation { get; set; }
         public Task CancellationRequest { get; set; } = Task.CompletedTask;
         public DateTimeOffset StartedAt { get; set; }
@@ -70,7 +80,8 @@ public sealed partial class MainWindow
             await CopyToClipboardAsync(details, T("CopyingMessageDetails"), T("MessageDetailsCopied"));
         output.Results.ClearRequested += async (_, _) => await ClearResultsAsync(editor);
         output.Results.NextPageRequested += async (_, _) => await ReadNextSqlResultPageAsync(editor);
-        output.Results.StopPagingRequested += async (_, _) => await CloseSqlResultPagesAsync(editor);
+        output.Results.PreviousPageRequested += (_, _) => ShowPreviousSqlResultPage(editor);
+        output.Results.StopPagingRequested += async (_, _) => await CloseSqlResultPagesAsync(editor, keepHistory: true);
         output.Results.CopyRowRequested += async row =>
             await CopyToClipboardAsync(row, T("CopyingResultRow"), T("ResultRowCopied"));
         return editor.Output = output;
@@ -117,10 +128,18 @@ public sealed partial class MainWindow
         {
             var request = first.Value;
             editor.Pending.RemoveFirst();
+            var unmet = request.Prerequisites.Where(prerequisite => !prerequisite.Succeeded).ToArray();
+            if (unmet.Length > 0)
+            {
+                AddMessage("Warning", request.BatchFileName!,
+                    T("ScriptBatchSkipped", string.Join(", ", unmet.Select(item => item.BatchFileName))), editor);
+                continue;
+            }
             if (_pendingConnectionChanges.Contains(request.Session.ProfileId) ||
                 !_sessionManager.GetActiveSessions().Contains(request.Session))
             {
-                AddMessage("Warning", T("SqlExecution"), T("QueuedQueryConnectionClosed", request.Session.ProfileName), editor);
+                AddMessage("Warning", request.BatchFileName ?? T("SqlExecution"),
+                    T("QueuedQueryConnectionClosed", request.Session.ProfileName), editor);
                 continue;
             }
 
@@ -210,19 +229,19 @@ public sealed partial class MainWindow
         var sql = request.Sql[..Math.Min(request.Sql.Length, previewLength)].Replace('\r', ' ').Replace('\n', ' ');
         if (request.Sql.Length > previewLength)
             sql += "…";
-        return new QueryQueueWindow.Row(sql, request.Session.ProfileName, status, !cancelling, () =>
+        return new QueryQueueWindow.Row(request.BatchFileName ?? sql, request.Session.ProfileName, status, !cancelling, () =>
         {
             if (ReferenceEquals(editor.Running, request))
                 RequestQueryCancellation(editor);
-            else
-                editor.Pending.Remove(request);
+            else if (editor.Pending.Remove(request) && request.BatchFileName is { } fileName)
+                AddMessage("Information", fileName, T("QueryCancelledStatus"), editor);
             UpdateSqlQueue();
         });
     }
 
     private void StopEditorQueries(SqlEditorState editor)
     {
-        editor.Pending.Clear();
+        CancelPendingQueries(editor);
         RequestQueryCancellation(editor);
         UpdateSqlQueue();
     }
@@ -231,15 +250,23 @@ public sealed partial class MainWindow
     {
         foreach (var editor in _sqlEditors)
         {
-            editor.Pending.Clear();
+            CancelPendingQueries(editor);
             RequestQueryCancellation(editor);
         }
         UpdateSqlQueue();
     }
 
+    private void CancelPendingQueries(SqlEditorState editor)
+    {
+        foreach (var request in editor.Pending)
+            if (request.BatchFileName is { } fileName)
+                AddMessage("Information", fileName, T("QueryCancelledStatus"), editor);
+        editor.Pending.Clear();
+    }
+
     private async Task FinishSqlQueuesAsync()
     {
         await Task.WhenAll(_sqlEditors.Select(editor => editor.QueueTask ?? Task.CompletedTask));
-        await Task.WhenAll(_sqlEditors.Select(CloseSqlResultPagesAsync));
+        await Task.WhenAll(_sqlEditors.Select(editor => CloseSqlResultPagesAsync(editor)));
     }
 }

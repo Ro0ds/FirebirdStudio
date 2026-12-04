@@ -8,12 +8,12 @@ using static FirebirdStudio.Core.Database.DatabaseMetadataObject;
 
 namespace FirebirdStudio.Infrastructure.Connections.Provider;
 
-internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConnectionFactory
+internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProviderConnectionFactory
 {
     public IFirebirdProviderConnection Create(string connectionString) =>
         new FirebirdProviderConnection(FirebirdDbConnectionFactory.Create(connectionString));
 
-    private sealed class FirebirdProviderConnection(DbConnection connection) : IFirebirdProviderConnection
+    private sealed partial class FirebirdProviderConnection(DbConnection connection) : IFirebirdProviderConnection
     {
         private const string SystemTablesFilter = "COALESCE(RDB$SYSTEM_FLAG, 0) <> 0 AND RDB$VIEW_BLR IS NULL";
         private const string UserObjectsFilter = "COALESCE(RDB$SYSTEM_FLAG, 0) = 0";
@@ -73,12 +73,17 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
         {
             cancellationToken.ThrowIfCancellationRequested();
             var counts = new Dictionary<string, long>(StringComparer.Ordinal);
-            await using var command = CreateCommand(MetadataCountsSql);
+            var functions = await GetFunctionCategoriesAsync(cancellationToken).ConfigureAwait(false);
+            var countSql = MetadataCountsSql + " UNION ALL " + string.Join(" UNION ALL ", functions.Select(category =>
+                $"SELECT CAST('{category.Kind}' AS VARCHAR(16)), CAST(COUNT(*) AS BIGINT) {category.Source}"));
+            await using var command = CreateCommand(countSql);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 counts.Add(reader.GetString(0), reader.GetInt64(1));
 
-            return MetadataCategories.Select(category =>
+            counts["NativeFunctions"] = NativeFunctionNames().Length;
+            return MetadataCategories.Concat(functions.Select(category => category.Browse))
+                .Append((Kind: "NativeFunctions", Projection: "", Source: "")).Select(category =>
                 new DatabaseMetadataObject("Category", category.Kind, null,
                     "Not loaded · select to browse", Array.Empty<DatabaseMetadataObject>())
                 {
@@ -89,7 +94,19 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
         public async Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataPageAsync(
             string category, int offset, int pageSize, CancellationToken cancellationToken)
         {
-            var definition = MetadataCategories.FirstOrDefault(
+            if (string.Equals(category, "NativeFunctions", StringComparison.OrdinalIgnoreCase))
+            {
+                var names = NativeFunctionNames();
+                var page = names.Skip(offset).Take(pageSize).Select(NativeFunction).ToList();
+                if (offset + pageSize < names.Length)
+                    page.Add(new DatabaseMetadataObject("__LoadMore", $"Load next {pageSize}…", category,
+                        (offset + pageSize).ToString(CultureInfo.InvariantCulture)));
+                return page;
+            }
+            var categories = IsCatalogFunction(category)
+                ? (await GetFunctionCategoriesAsync(cancellationToken).ConfigureAwait(false)).Select(item => item.Browse)
+                : MetadataCategories;
+            var definition = categories.FirstOrDefault(
                 item => string.Equals(item.Kind, category, StringComparison.OrdinalIgnoreCase));
             if (definition.Kind is null)
                 return Array.Empty<DatabaseMetadataObject>();
@@ -156,7 +173,12 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                 "ORDER BY object_kind, object_name, parent_name";
 
             var results = new List<DatabaseMetadataObject>();
-            await using var command = CreateCommand(sql);
+            var functions = await GetFunctionCategoriesAsync(cancellationToken).ConfigureAwait(false);
+            var functionSearch = string.Concat(functions.Select(category =>
+                $"UNION ALL SELECT CAST('{category.Kind}' AS VARCHAR(16)), {category.Name}, CAST(NULL AS VARCHAR(63)), " +
+                $"CAST({category.Description} AS VARCHAR(255)) {category.Source} "));
+            await using var command = CreateCommand(sql.Replace(") metadata_search", functionSearch + ") metadata_search",
+                StringComparison.Ordinal));
             AddParameter(command, "@searchTerm", searchTerm);
             var kindFilterParameter = command.CreateParameter();
             kindFilterParameter.ParameterName = "@kindFilter";
@@ -174,12 +196,19 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                 results.Add(new DatabaseMetadataObject(kind, name, parentName, details));
             }
 
+            if (string.IsNullOrWhiteSpace(kindFilter) || kindFilter.Equals("NativeFunctions", StringComparison.OrdinalIgnoreCase))
+                results.AddRange(NativeFunctionNames().Where(name => name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                    .Select(NativeFunction));
             return results;
         }
 
         public async Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataObjectDetailsAsync(
             string kind, string name, CancellationToken cancellationToken)
         {
+            if (IsCatalogFunction(kind))
+                return await ReadFunctionDetailsAsync(kind, name, cancellationToken).ConfigureAwait(false);
+            if (kind.Equals("NativeFunctions", StringComparison.OrdinalIgnoreCase))
+                return ReadNativeFunctionDetails(name);
             if (string.Equals(kind, "Indexes", StringComparison.OrdinalIgnoreCase))
             {
                 const string indexSql =
@@ -189,13 +218,18 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                 var segments = new List<DatabaseMetadataObject>();
                 await using var command = CreateCommand(indexSql);
                 AddParameter(command, "@objectName", name);
-                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    var fieldName = reader.GetString(0).Trim();
-                    segments.Add(new DatabaseMetadataObject("Index segment", fieldName, name,
-                        $"Position: {reader.GetString(1).Trim()}; selectivity: {reader.GetString(2).Trim()}"));
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        var fieldName = reader.GetString(0).Trim();
+                        segments.Add(new DatabaseMetadataObject("Index segment", fieldName, name,
+                            $"Position: {reader.GetString(1).Trim()}; selectivity: {reader.GetString(2).Trim()}"));
+                    }
                 }
+                segments.AddRange(await ReadMetadataSourcesAsync(
+                    "SELECT RDB$EXPRESSION_SOURCE FROM RDB$INDICES WHERE RDB$INDEX_NAME = @objectName",
+                    name, "Index expression", "Expression", cancellationToken).ConfigureAwait(false));
                 return segments;
             }
 
@@ -316,16 +350,29 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
             if (string.Equals(kind, "Triggers", StringComparison.OrdinalIgnoreCase))
             {
                 const string triggerSql =
-                    "SELECT RDB$TRIGGER_SOURCE FROM RDB$TRIGGERS WHERE RDB$TRIGGER_NAME = @objectName " +
+                    "SELECT RDB$TRIGGER_SOURCE, TRIM(RDB$RELATION_NAME), RDB$TRIGGER_SEQUENCE, RDB$TRIGGER_INACTIVE " +
+                    "FROM RDB$TRIGGERS WHERE RDB$TRIGGER_NAME = @objectName " +
                     "AND COALESCE(RDB$SYSTEM_FLAG, 0) = 0";
                 await using var command = CreateCommand(triggerSql);
                 AddParameter(command, "@objectName", name);
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false) && !reader.IsDBNull(0))
+                if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 {
-                    using var sourceReader = reader.GetTextReader(0);
-                    var source = await sourceReader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-                    return [new DatabaseMetadataObject("Trigger source", "Source", name, source)];
+                    var relation = reader.IsDBNull(1) ? "(database)" : reader.GetString(1);
+                    var position = reader.IsDBNull(2) ? 0 : reader.GetInt16(2);
+                    var inactive = !reader.IsDBNull(3) && reader.GetInt16(3) != 0;
+                    var details = new List<DatabaseMetadataObject>
+                    {
+                        new("Trigger properties", "Properties", name,
+                            $"Relation: {relation}; position: {position}; status: {(inactive ? "inactive" : "active")}")
+                    };
+                    if (!reader.IsDBNull(0))
+                    {
+                        using var sourceReader = reader.GetTextReader(0);
+                        details.Add(new("Trigger source", "Source", name,
+                            await sourceReader.ReadToEndAsync(cancellationToken).ConfigureAwait(false)));
+                    }
+                    return details;
                 }
                 return Array.Empty<DatabaseMetadataObject>();
             }
@@ -420,9 +467,34 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                     }
                 }
             }
+            var checkSources = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (constraintDescriptions.Values.Any(description => description.StartsWith("Type: CHECK;", StringComparison.Ordinal)))
+            {
+                const string checksSql =
+                    "SELECT TRIM(rc.RDB$CONSTRAINT_NAME), t.RDB$TRIGGER_SOURCE FROM RDB$RELATION_CONSTRAINTS rc " +
+                    "JOIN RDB$CHECK_CONSTRAINTS c ON c.RDB$CONSTRAINT_NAME = rc.RDB$CONSTRAINT_NAME " +
+                    "JOIN RDB$TRIGGERS t ON t.RDB$TRIGGER_NAME = c.RDB$TRIGGER_NAME " +
+                    "WHERE rc.RDB$RELATION_NAME = @objectName AND rc.RDB$CONSTRAINT_TYPE = 'CHECK'";
+                await using var command = CreateCommand(checksSql);
+                AddParameter(command, "@objectName", name);
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var checkName = reader.GetString(0);
+                    if (reader.IsDBNull(1) || checkSources.ContainsKey(checkName))
+                        continue;
+                    using var text = reader.GetTextReader(1);
+                    checkSources.Add(checkName, await text.ReadToEndAsync(cancellationToken).ConfigureAwait(false));
+                }
+            }
             foreach (var pair in constraintColumns)
+            {
+                if (checkSources.TryGetValue(pair.Key, out var checkSource))
+                    pair.Value.Add(new DatabaseMetadataObject("Check source", "Expression", name, checkSource));
                 constraints.Add(new DatabaseMetadataObject(
-                    "Constraint", pair.Key, name, constraintDescriptions[pair.Key], pair.Value));
+                    "Constraint", pair.Key, name, constraintDescriptions[pair.Key] +
+                        (checkSource is null ? string.Empty : $"{Environment.NewLine}{checkSource}"), pair.Value));
+            }
 
             var result = new List<DatabaseMetadataObject>(columns.Count + 2);
             result.AddRange(columns);
@@ -432,6 +504,7 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
 
             if (string.Equals(kind, "Views", StringComparison.OrdinalIgnoreCase))
             {
+                await ReadViewRelationsAsync(name, result, cancellationToken).ConfigureAwait(false);
                 const string viewSourceSql =
                     "SELECT RDB$VIEW_SOURCE FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = @relationName";
                 await using var command = CreateCommand(viewSourceSql);
@@ -671,10 +744,11 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
             private async Task<SqlExecutionResult> ExecuteSqlCoreAsync(
                 string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
                 Func<SqlExecutionResult, CancellationToken, Task<bool>>? continueAfterPage,
-                CancellationToken cancellationToken)
+                CancellationToken cancellationToken, DbTransaction? existingTransaction = null)
             {
                 var stopwatch = Stopwatch.StartNew();
-                await using var transaction = connection.BeginTransaction();
+                await using var ownedTransaction = existingTransaction is null ? connection.BeginTransaction() : null;
+                var transaction = existingTransaction ?? ownedTransaction!;
                 try
                 {
                     var columns = new List<string>();
@@ -777,18 +851,19 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                     }
                 }
 
-                await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+                if (ownedTransaction is not null)
+                    await ownedTransaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
                 stopwatch.Stop();
                 return new SqlExecutionResult(columns, rows, rowsAffected, hasMoreRows, stopwatch.Elapsed)
                 {
                     SortValues = sortValues
                 };
             }
-            catch (Exception executionException)
+            catch (Exception executionException) when (ownedTransaction is not null)
             {
                 try
                 {
-                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    await ownedTransaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception rollbackException)
                 {
@@ -799,6 +874,39 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                 }
 
                 throw;
+            }
+        }
+
+        public ISqlEditorTransaction BeginEditorTransaction() => new EditorTransaction(this, connection.BeginTransaction());
+
+        private sealed class EditorTransaction(FirebirdProviderConnection owner, DbTransaction transaction) : ISqlEditorTransaction
+        {
+            public bool IsOpen { get; private set; } = true;
+
+            public Task<SqlExecutionResult> ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters,
+                CancellationToken cancellationToken) =>
+                owner.ExecuteSqlCoreAsync(sql, parameters, 500, null, cancellationToken, transaction);
+
+            public Task<SqlExecutionResult> ReadPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters,
+                int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
+                CancellationToken cancellationToken) =>
+                owner.ExecuteSqlCoreAsync(sql, parameters, pageSize, continueAfterPage, cancellationToken, transaction);
+
+            public async Task FinishAsync(bool commit)
+            {
+                if (!IsOpen)
+                    return;
+                if (commit)
+                    await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+                else
+                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                IsOpen = false;
+            }
+
+            public async ValueTask DisposeAsync()
+            {
+                try { await FinishAsync(commit: false).ConfigureAwait(false); }
+                finally { await transaction.DisposeAsync().ConfigureAwait(false); }
             }
         }
 

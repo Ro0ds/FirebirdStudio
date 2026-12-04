@@ -22,6 +22,7 @@ internal interface IFirebirdProviderConnection : IAsyncDisposable
     Task<SqlExecutionResult> ReadSqlPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters,
         int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
         CancellationToken cancellationToken) => throw new NotSupportedException();
+    ISqlEditorTransaction BeginEditorTransaction() => throw new NotSupportedException();
     string ServerVersion { get; }
 }
 

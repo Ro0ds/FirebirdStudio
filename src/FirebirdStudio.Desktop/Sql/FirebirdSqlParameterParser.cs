@@ -1,4 +1,5 @@
 using System.Text;
+using FirebirdStudio.Application.Sql;
 
 namespace FirebirdStudio.Desktop.Sql;
 
@@ -40,7 +41,7 @@ internal static class FirebirdSqlParameterParser
         var single = false;
         var quotedIdentifier = false;
         var lineComment = false;
-        var blockComment = false;
+        var blockCommentDepth = 0;
         for (var index = 0; index < sql.Length; index++)
         {
             var current = sql[index];
@@ -50,9 +51,10 @@ internal static class FirebirdSqlParameterParser
                 if (current is '\r' or '\n') lineComment = false;
                 continue;
             }
-            if (blockComment)
+            if (blockCommentDepth > 0)
             {
-                if (current == '*' && next == '/') { blockComment = false; index++; }
+                if (current == '*' && next == '/') { blockCommentDepth--; index++; }
+                else if (current == '/' && next == '*') { blockCommentDepth++; index++; }
                 continue;
             }
             if (single)
@@ -68,7 +70,15 @@ internal static class FirebirdSqlParameterParser
                 continue;
             }
             if (current == '-' && next == '-') { lineComment = true; index++; continue; }
-            if (current == '/' && next == '*') { blockComment = true; index++; continue; }
+            if (current == '/' && next == '*') { blockCommentDepth = 1; index++; continue; }
+            if (FirebirdSqlScriptParser.TryGetAlternativeQuote(sql, index, out var closing))
+            {
+                index += 3;
+                while (index + 1 < sql.Length && (sql[index] != closing || sql[index + 1] != '\''))
+                    index++;
+                index++;
+                continue;
+            }
             if (current == '\'') { single = true; continue; }
             if (current == '"') { quotedIdentifier = true; continue; }
             if (current != ':' || next == ':' || !IsIdentifierStart(next)) continue;
