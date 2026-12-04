@@ -559,4 +559,6 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="Functions" xml:space="preserve"><value>Functions</value></data>
   <data name="Udfs" xml:space="preserve"><value>External functions (UDFs)</value></data>
   <data name="NativeFunctions" xml:space="preserve"><value>Built-in functions</value></data>
+  <data name="HistoryCurrentTab" xml:space="preserve"><value>Current tab</value></data>
+  <data name="HistoryAllTabs" xml:space="preserve"><value>All history</value></data>
 </root>

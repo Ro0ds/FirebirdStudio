@@ -288,9 +288,9 @@ public sealed partial class MainWindow : Window
         _metadataTree.ItemsSource = _metadataObjects;
         foreach (var history in new[] { _dockedQueryHistory, _tabbedQueryHistory })
         {
-            history.BindEntries(_queryHistory);
             history.RestoreRequested += RestoreQueryFromHistory;
             history.ClearRequested += async (_, _) => await ClearQueryHistoryAsync();
+            history.ScopeChanged += SetQueryHistoryScope;
         }
         _dockedQueryHistory.ShowDockControls();
         _dockedQueryHistory.CollapseRequested += (_, _) => SetHistoryDockCollapsed(true);
@@ -374,6 +374,7 @@ public sealed partial class MainWindow : Window
             _queryHistory.Clear();
             foreach (var entry in history)
                 _queryHistory.Add(entry);
+            RefreshQueryHistory();
         }
         catch (Exception exception)
         {
@@ -1934,10 +1935,18 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        var editorId = _showAllQueryHistory ? (Guid?)null : GetHistoryEditorTab().HistoryId;
+        await _historyChanges.WaitAsync();
         try
         {
-            await _queryHistoryStore.SaveAsync(Array.Empty<QueryHistoryEntry>());
+            var retained = editorId is { } id
+                ? _queryHistory.Where(entry => entry.EditorId != id).ToArray()
+                : [];
+            await _queryHistoryStore.SaveAsync(retained);
             _queryHistory.Clear();
+            foreach (var entry in retained)
+                _queryHistory.Add(entry);
+            RefreshQueryHistory();
             _statusText.Text = T("HistoryClearedStatus");
             ShowFooterNotification(T("HistoryCleared"), "success");
         }
@@ -1945,6 +1954,7 @@ public sealed partial class MainWindow : Window
         {
             ReportError(T("ClearingHistory"), exception);
         }
+        finally { _historyChanges.Release(); }
     }
 
     private async Task ClearResultsAsync(SqlEditorState editor)
@@ -2270,19 +2280,10 @@ public sealed partial class MainWindow : Window
             var entry = new QueryHistoryEntry(
                 DateTimeOffset.UtcNow, profileId, request.Session.ProfileName, sql, succeeded, outcome)
             {
-                Cancelled = cancelled
+                Cancelled = cancelled,
+                EditorId = editor.HistoryId
             };
-            _queryHistory.Insert(0, entry);
-            while (_queryHistory.Count > 250)
-                _queryHistory.RemoveAt(_queryHistory.Count - 1);
-            try
-            {
-                await _queryHistoryStore.SaveAsync(_queryHistory.ToArray());
-            }
-            catch (Exception historyException)
-            {
-                ReportError(T("SavingHistory"), historyException, editor: editor);
-            }
+            await AppendQueryHistoryAsync(editor, entry);
 
             UpdateActionAvailability();
         }
@@ -3670,7 +3671,8 @@ public sealed partial class MainWindow : Window
             _sqlEditors.Select(item => item.Tab.Header?.ToString() ?? T("SqlEditor")).ToArray(),
             _sqlEditors.Select(item => item.Editor.Text ?? string.Empty).ToArray(),
             Math.Max(0, activeIndex),
-            _sqlEditors.Select(item => item.IsScript).ToArray());
+            _sqlEditors.Select(item => item.IsScript).ToArray(),
+            _sqlEditors.Select(item => item.HistoryId).ToArray());
         await _sqlEditorRecoveryStore.SaveAsync(snapshot, cancellationToken);
         if (!string.IsNullOrWhiteSpace(confirmation))
             ShowFooterNotification(confirmation, "success");
@@ -3692,6 +3694,7 @@ public sealed partial class MainWindow : Window
         _isRestoringEditors = true;
         try
         {
+            var usedHistoryIds = new HashSet<Guid>();
             for (var index = 0; index < snapshot.Queries.Length; index++)
             {
                 SqlEditorState editorTab;
@@ -3709,11 +3712,14 @@ public sealed partial class MainWindow : Window
                     ? T("NumberedEditor", index + 1)
                     : snapshot.Titles[index];
                 editorTab.Editor.Text = snapshot.Queries[index] ?? string.Empty;
+                if (snapshot.EditorIds is { } ids && index < ids.Length && ids[index] != Guid.Empty && usedHistoryIds.Add(ids[index]))
+                    editorTab.HistoryId = ids[index];
                 MarkScriptTab(editorTab, snapshot.ScriptTabs is { } scriptTabs && index < scriptTabs.Length && scriptTabs[index]);
             }
 
             var activeIndex = Math.Clamp(snapshot.ActiveEditorIndex, 0, _sqlEditors.Count - 1);
             _editorTabs.SelectedItem = _sqlEditors[activeIndex].Tab;
+            RefreshQueryHistory();
         }
         finally
         {

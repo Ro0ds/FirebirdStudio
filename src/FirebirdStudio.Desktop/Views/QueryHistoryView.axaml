@@ -16,7 +16,7 @@
       <Setter Property="BorderThickness" Value="1,0,0,0" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
       <TextBlock x:Name="HistoryTitle" Text="{loc:StudioText QueryHistory}" Classes="panel-title" IsVisible="False"
                  VerticalAlignment="Center" />
@@ -33,7 +33,12 @@
         <PathIcon Classes="action-icon" Data="{StaticResource ActionCollapseRightIcon}" />
       </Button>
     </Grid>
-    <Grid Grid.Row="1">
+    <ComboBox Grid.Row="1" x:Name="HistoryScope" SelectedIndex="0" HorizontalAlignment="Stretch"
+              AutomationProperties.Name="{loc:StudioText QueryHistory}">
+      <ComboBoxItem Content="{loc:StudioText HistoryCurrentTab}" />
+      <ComboBoxItem Content="{loc:StudioText HistoryAllTabs}" />
+    </ComboBox>
+    <Grid Grid.Row="2">
       <ListBox x:Name="HistoryEntries" SelectionMode="Single" Background="Transparent"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{loc:StudioText HistoryEntries}">
         <ListBox.ItemTemplate>
@@ -55,7 +60,7 @@
       <TextBlock Text="{loc:StudioText NoHistory}" Classes="secondary" IsVisible="{Binding !#HistoryEntries.ItemCount}"
                  IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" />
     </Grid>
-    <Border Grid.Row="2" x:Name="HistoryPreview" IsVisible="False" Height="160" Padding="0,6,0,0"
+    <Border Grid.Row="3" x:Name="HistoryPreview" IsVisible="False" Height="160" Padding="0,6,0,0"
             BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,1,0,0">
       <Grid RowDefinitions="Auto,*" RowSpacing="6">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
