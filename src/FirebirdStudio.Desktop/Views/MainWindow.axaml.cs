@@ -14,7 +14,6 @@ using Avalonia.Media;
 using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Editing;
-using Avalonia.Markup.Xaml;
 using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Core.Connections;
@@ -150,7 +149,7 @@ public sealed partial class MainWindow : Window
     {
         _preferencesStore = preferencesStore;
         _startupPreferences = startupPreferences;
-        AvaloniaXamlLoader.Load(this);
+        InitializeComponent();
 
         var sqlEditor = this.FindControl<AvaloniaEdit.TextEditor>("SqlEditor")!;
         var sqlEditorTab = this.FindControl<TabItem>("SqlEditorTab")!;
@@ -302,6 +301,8 @@ public sealed partial class MainWindow : Window
         _moveCategoryUpMenuItem.Click += OnMoveCategoryUpClick;
         _moveCategoryDownMenuItem.Click += OnMoveCategoryDownClick;
         _executeButton.Click += OnExecuteClick;
+        InitializeSqlEditorActions();
+        this.FindControl<MenuItem>("ExecuteSqlScriptMenuItem")!.Click += async (_, _) => await ExecuteSelectedSqlAsync(asScript: true);
         _cancelQueryButton.Click += OnCancelQueryClick;
         _executeQueryAction.Click += OnExecuteClick;
         this.FindControl<Button>("CancelQueryButton")!.Click += OnCancelQueryClick;
@@ -1259,9 +1260,11 @@ public sealed partial class MainWindow : Window
         _metadataConnectionText.Text = isConnected ? selected?.Name : null;
         if (!isConnected)
             _metadataEmptyText.Text = T("ConnectToBrowse");
-        _executeButton.IsEnabled = isConnected && canChange && !_sqlQueueClosed && !_displayedSqlEditor.IsClosing;
+        _executeButton.IsEnabled = isConnected && canChange && !_sqlQueueClosed && !_displayedSqlEditor.IsClosing &&
+            !_displayedSqlEditor.FinishingTransaction;
         _sqlAutocompleteMenuItem.IsEnabled = isConnected;
         UpdateSqlQueue();
+        UpdateTransactionActions();
         UpdateMetadataReorderAvailability();
 
         _connectionStateText.Text = (selected, selectedSession) switch
@@ -2012,11 +2015,12 @@ public sealed partial class MainWindow : Window
 
     private async void OnExecuteClick(object? sender, RoutedEventArgs e) => await ExecuteSelectedSqlAsync();
 
-    private async Task ExecuteSelectedSqlAsync()
+    private async Task ExecuteSelectedSqlAsync(bool asScript = false)
     {
         var editor = GetActiveSqlEditorTab();
-        if (_sqlQueueClosed || editor.IsClosing)
+        if (_sqlQueueClosed || editor.IsClosing || editor.FinishingTransaction)
             return;
+        asScript |= editor.IsScript;
 
         if (SelectedConnection is not { } profile ||
             _pendingConnectionChanges.Contains(profile.Id) ||
@@ -2027,9 +2031,27 @@ public sealed partial class MainWindow : Window
         }
 
         string sql;
+        IReadOnlyList<FirebirdSqlScriptStatement>? script = null;
         try
         {
-            sql = GetSqlToExecute();
+            if (asScript)
+            {
+                var textEditor = editor.Editor;
+                var hasSelection = !string.IsNullOrWhiteSpace(textEditor.SelectedText);
+                sql = hasSelection ? textEditor.SelectedText : textEditor.Document.Text;
+                var firstLine = hasSelection ? textEditor.Document.GetLineByOffset(textEditor.SelectionStart).LineNumber : 1;
+                script = FirebirdSqlScriptParser.Parse(sql, firstLine);
+                if (editor.ManualTransactions &&
+                    script.FirstOrDefault(statement => statement.Control != SqlScriptTransactionControl.None) is { } boundary)
+                    throw new FirebirdSqlScriptParseException(boundary.Line, T("UseEditorTransactionButtons"));
+            }
+            else
+                sql = GetSqlToExecute();
+        }
+        catch (FirebirdSqlScriptParseException exception)
+        {
+            ReportError(T("ExecuteSqlScript"), T("SqlScriptParseError", exception.Line, exception.Message), editor);
+            return;
         }
         catch (InvalidOperationException exception)
         {
@@ -2037,13 +2059,15 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(sql))
+        if (string.IsNullOrWhiteSpace(sql) || script is { Count: 0 })
         {
             ReportInformation(T("SqlExecution"), T("NoSqlToExecute"));
             return;
         }
 
-        var parameterNames = FirebirdSqlParameterParser.FindNames(sql);
+        var parameterNames = script is null
+            ? FirebirdSqlParameterParser.FindNames(sql)
+            : script.SelectMany(FindScriptParameterNames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         IReadOnlyDictionary<string, object?>? parameterValues = null;
         if (parameterNames.Count > 0)
         {
@@ -2055,10 +2079,22 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        if (_sqlQueueClosed || editor.IsClosing || !_sqlEditors.Contains(editor))
+        if (_sqlQueueClosed || editor.IsClosing || editor.FinishingTransaction || !_sqlEditors.Contains(editor))
             return;
 
-        editor.Pending.AddLast(new QueuedSqlExecution(session, sql, parameterValues));
+        editor.Pending.AddLast(new QueuedSqlExecution(session, sql, parameterValues)
+        {
+            Script = script?.Select(statement =>
+            {
+                var names = FindScriptParameterNames(statement);
+                return new SqlScriptCommand(names.Count > 0
+                        ? FirebirdSqlParameterParser.NormalizePlaceholders(statement.Sql)
+                        : statement.Sql,
+                    statement.Line,
+                    names.Count > 0 ? names.ToDictionary(name => name, name => parameterValues![name],
+                        StringComparer.OrdinalIgnoreCase) : null, statement.Control);
+            }).ToArray()
+        });
         if (editor.QueueTask is { IsCompleted: false })
         {
             UpdateSqlQueue();
@@ -2076,12 +2112,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static IReadOnlyList<string> FindScriptParameterNames(FirebirdSqlScriptStatement statement) =>
+        FirebirdSqlScriptParser.HasPsqlVariables(statement.Sql) ? [] : FirebirdSqlParameterParser.FindNames(statement.Sql);
+
     private async Task ExecuteQueuedSqlAsync(SqlEditorState editor, QueuedSqlExecution request)
     {
         var output = GetSqlOutput(editor);
         var profileId = request.Session.ProfileId;
         var sql = request.Sql;
-        var executionSql = FirebirdSqlParameterParser.NormalizePlaceholders(sql);
+        var script = request.Script;
+        var manual = editor.ManualTransactions;
+        var hasBoundaries = script?.Any(command => command.Control != SqlScriptTransactionControl.None) == true;
+        var scriptCompleted = 0;
         using var measurement = PerformanceMeasurement.Start();
         var cancellation = new CancellationTokenSource();
         var cancellationToken = cancellation.Token;
@@ -2098,17 +2140,52 @@ public sealed partial class MainWindow : Window
             cancellationToken.ThrowIfCancellationRequested();
             if (_pendingConnectionChanges.Contains(profileId))
                 throw new OperationCanceledException();
+            if (manual && script is null && FirebirdSqlScriptParser.IsTransactionCommand(sql))
+                throw new InvalidOperationException(T("UseEditorTransactionButtons"));
 
             output.Results.ShowRunning();
             output.Messages.CurrentStatus.Text = T("ExecutingOnProfile", request.Session.ProfileName);
             UpdateActionAvailability();
             measurement?.StartDataRead();
+            var transaction = await GetEditorTransactionAsync(editor, request.Session, cancellationToken);
             // A provider may block before returning an incomplete task, including
             // while starting a transaction or waiting for the statement result.
             SqlExecutionResult result;
-            if (SqlCompletionCatalog.IsSelect(sql))
+            if (script is not null)
             {
-                var pages = new SqlResultPages(_sessionManager, request, executionSql, _preferences.SqlResultPageSize);
+                result = await Task.Run(() => _sessionManager.ExecuteScriptAsync(request.Session, script,
+                    async (index, commandResult) =>
+                    {
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            var command = script[index];
+                            var context = T("SqlScriptCommandProgress", index + 1, script.Count, command.Line);
+                            if (commandResult is null)
+                            {
+                                output.Messages.CurrentStatus.Text = context;
+                                return;
+                            }
+
+                            scriptCompleted = index + 1;
+                            if (SqlCompletionCatalog.MayChangeSchema(command.Sql))
+                            {
+                                _completionMetadataCache.Remove(profileId);
+                                _completionDomainCache.Remove(profileId);
+                            }
+                            var details = command.Control switch
+                            {
+                                SqlScriptTransactionControl.Commit => T("SqlTransactionCommitted"),
+                                SqlScriptTransactionControl.Rollback => T("SqlTransactionRolledBack"),
+                                _ => DescribeSqlResult(commandResult)
+                            };
+                            AddMessage("Success", context, details, editor);
+                        });
+                    }, cancellationToken, transaction), cancellationToken);
+            }
+            else if (SqlCompletionCatalog.IsSelect(sql))
+            {
+                var executionSql = FirebirdSqlParameterParser.NormalizePlaceholders(sql);
+                var pages = new SqlResultPages(_sessionManager, request, executionSql, _preferences.SqlResultPageSize, transaction);
                 editor.Pages = pages;
                 editor.PageHistory = new SqlResultPageHistory();
                 result = await pages.ReadAsync(cancellationToken);
@@ -2117,22 +2194,24 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                result = await Task.Run(
-                    () => _sessionManager.ExecuteSqlAsync(profileId, executionSql, cancellationToken, request.Parameters, request.Session, allowParallel: true),
-                    cancellationToken);
+                var executionSql = FirebirdSqlParameterParser.NormalizePlaceholders(sql);
+                result = await Task.Run(() => transaction is not null
+                    ? transaction.ExecuteAsync(executionSql, request.Parameters, cancellationToken)
+                    : _sessionManager.ExecuteSqlAsync(profileId, executionSql, cancellationToken, request.Parameters,
+                        request.Session, allowParallel: true), cancellationToken);
             }
             measurement?.FinishDataRead();
             succeeded = true;
-            if (SqlCompletionCatalog.MayChangeSchema(sql))
+            if (script is null && SqlCompletionCatalog.MayChangeSchema(sql))
             {
                 _completionMetadataCache.Remove(profileId);
                 _completionDomainCache.Remove(profileId);
             }
-            outcome = result.Columns.Count > 0
-                ? T("RowsReturnedInTime", result.Rows.Count, result.Elapsed.TotalMilliseconds)
-                : result.RowsAffected >= 0
-                    ? T("RowsAffectedInTime", result.RowsAffected, result.Elapsed.TotalMilliseconds)
-                    : T("StatementTime", result.Elapsed.TotalMilliseconds);
+            outcome = script is null ? DescribeSqlResult(result) :
+                T(manual ? "SqlScriptCompletedManual" : hasBoundaries ? "SqlScriptCompletedExplicit" : "SqlScriptCompleted",
+                    scriptCompleted);
+            if (script is null && manual)
+                outcome += $" · {T("SqlTransactionPending")}";
             if (editor.Pages is { } resultPages)
                 await ShowSqlResultPageAsync(editor, resultPages, result);
             else
@@ -2150,20 +2229,26 @@ public sealed partial class MainWindow : Window
                 await ReportPerformanceAsync(measurement, workload, editor);
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (exception is OperationCanceledException ||
+            (script is not null && cancellationToken.IsCancellationRequested && exception is not AggregateException))
         {
             await CloseSqlResultPagesAsync(editor);
             cancelled = true;
-            outcome = T("QueryCancelledStatus");
+            outcome = script is null ? T("QueryCancelledStatus") :
+                T(manual ? "SqlScriptCancelledManual" : hasBoundaries ? "SqlScriptCancelledExplicit" : "SqlScriptCancelled",
+                    scriptCompleted, script.Count);
             output.Results.ShowCancelled();
             ReportInformation(T("SqlExecution"), outcome, editor);
         }
         catch (Exception exception)
         {
             await CloseSqlResultPagesAsync(editor);
-            outcome = exception.Message;
+            outcome = script is null ? exception.Message :
+                T(manual ? "SqlScriptFailedManual" : hasBoundaries ? "SqlScriptFailedExplicit" : "SqlScriptFailed",
+                    Math.Min(scriptCompleted + 1, script.Count), script.Count,
+                    script[Math.Min(scriptCompleted, script.Count - 1)].Line, scriptCompleted);
             output.Results.ShowFailed();
-            ReportError(T("SqlExecutionRollback"), exception, editor: editor);
+            ReportError(script is null ? T(manual ? "SqlExecution" : "SqlExecutionRollback") : outcome, exception, editor: editor);
         }
         finally
         {
@@ -2192,6 +2277,12 @@ public sealed partial class MainWindow : Window
             UpdateActionAvailability();
         }
     }
+
+    private static string DescribeSqlResult(SqlExecutionResult result) => result.Columns.Count > 0
+        ? T("RowsReturnedInTime", result.Rows.Count, result.Elapsed.TotalMilliseconds)
+        : result.RowsAffected >= 0
+            ? T("RowsAffectedInTime", result.RowsAffected, result.Elapsed.TotalMilliseconds)
+            : T("StatementTime", result.Elapsed.TotalMilliseconds);
 
     private async Task<IReadOnlyDictionary<string, object?>?> ShowSqlParametersDialogAsync(IReadOnlyList<string> names)
     {
@@ -2508,6 +2599,13 @@ public sealed partial class MainWindow : Window
 
     private async void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.O && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            await OpenSqlScriptAsync();
+            return;
+        }
+
         if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             e.Handled = true;
@@ -2786,25 +2884,33 @@ public sealed partial class MainWindow : Window
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
-    private void CreateSqlEditorTab()
+    private void CreateSqlEditorTab(string? title = null, string? text = null, bool isScript = false)
     {
         var number = _sqlEditors.Count + 1;
         var editor = new AvaloniaEdit.TextEditor
         {
             ShowLineNumbers = true,
+            Text = text ?? string.Empty,
             WordWrap = false,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
         ApplySqlSyntaxHighlighting(editor);
 
-        var tab = new TabItem { Header = T("NumberedEditor", number), Content = editor };
+        var tab = new TabItem { Header = title ?? T("NumberedEditor", number), Content = editor };
         ConfigureSqlEditorTab(tab, editor);
+        MarkScriptTab(_sqlEditors[^1], isScript);
         var insertIndex = _sqlEditors.Count - 1;
         _editorTabs.Items.Insert(insertIndex, tab);
         _editorTabs.SelectedItem = tab;
         editor.Focus();
         ScheduleSqlEditorRecoverySave(showNotification: false);
+    }
+
+    private static void MarkScriptTab(SqlEditorState editor, bool isScript)
+    {
+        editor.IsScript = isScript;
+        editor.Tab.Classes.Set("sql-script-tab", isScript);
     }
 
     private async Task RenameSqlEditorTabAsync(TabItem tab)
@@ -2842,12 +2948,14 @@ public sealed partial class MainWindow : Window
             return;
 
         var editor = _sqlEditors[editorIndex];
-        if (editor.IsClosing)
+        if (editor.IsClosing || editor.FinishingTransaction)
             return;
-        if ((!string.IsNullOrWhiteSpace(editor.Editor.Text) || editor.QueueTask is { IsCompleted: false }) &&
-            !await ConfirmCloseSqlEditorTabAsync(tab, editor.QueueTask is { IsCompleted: false }))
+        if ((!string.IsNullOrWhiteSpace(editor.Editor.Text) || editor.QueueTask is { IsCompleted: false } ||
+                editor.Transaction?.IsOpen == true) &&
+            !await ConfirmCloseSqlEditorTabAsync(tab, editor.QueueTask is { IsCompleted: false },
+                editor.Transaction?.IsOpen == true || editor.ManualTransactions && editor.QueueTask is { IsCompleted: false }))
             return;
-        if (editor.IsClosing || !_sqlEditors.Contains(editor))
+        if (editor.IsClosing || editor.FinishingTransaction || !_sqlEditors.Contains(editor))
             return;
 
         editor.IsClosing = true;
@@ -2856,6 +2964,12 @@ public sealed partial class MainWindow : Window
         if (editor.QueueTask is { } runner)
             await runner;
         await CloseSqlResultPagesAsync(editor);
+        if (!await FinishEditorTransactionAsync(editor, commit: false, closingEditor: true))
+        {
+            editor.IsClosing = false;
+            UpdateActionAvailability();
+            return;
+        }
 
         editorIndex = _sqlEditors.IndexOf(editor);
         _sqlEditors.RemoveAt(editorIndex);
@@ -2882,7 +2996,7 @@ public sealed partial class MainWindow : Window
         await SaveSqlEditorRecoveryNowAsync(confirmation: null);
     }
 
-    private async Task<bool> ConfirmCloseSqlEditorTabAsync(TabItem tab, bool hasWork)
+    private async Task<bool> ConfirmCloseSqlEditorTabAsync(TabItem tab, bool hasWork, bool hasTransaction)
     {
         var cancelButton = new Button { Content = T("Cancel"), MinWidth = 90 };
         var closeButton = new Button { Content = T("CloseEditor"), MinWidth = 100 };
@@ -2901,7 +3015,8 @@ public sealed partial class MainWindow : Window
                 {
                     new TextBlock
                     {
-                        Text = hasWork ? T("ConfirmCloseEditorWithQueries", tab.Header) : T("ConfirmCloseEditor", tab.Header),
+                        Text = (hasWork ? T("ConfirmCloseEditorWithQueries", tab.Header) : T("ConfirmCloseEditor", tab.Header)) +
+                            (hasTransaction ? $" {T("CloseEditorRollsBack")}" : string.Empty),
                         TextWrapping = Avalonia.Media.TextWrapping.Wrap
                     },
                     new StackPanel
@@ -3531,7 +3646,8 @@ public sealed partial class MainWindow : Window
             DateTimeOffset.UtcNow,
             _sqlEditors.Select(item => item.Tab.Header?.ToString() ?? T("SqlEditor")).ToArray(),
             _sqlEditors.Select(item => item.Editor.Text ?? string.Empty).ToArray(),
-            Math.Max(0, activeIndex));
+            Math.Max(0, activeIndex),
+            _sqlEditors.Select(item => item.IsScript).ToArray());
         await _sqlEditorRecoveryStore.SaveAsync(snapshot, cancellationToken);
         if (!string.IsNullOrWhiteSpace(confirmation))
             ShowFooterNotification(confirmation, "success");
@@ -3570,6 +3686,7 @@ public sealed partial class MainWindow : Window
                     ? T("NumberedEditor", index + 1)
                     : snapshot.Titles[index];
                 editorTab.Editor.Text = snapshot.Queries[index] ?? string.Empty;
+                MarkScriptTab(editorTab, snapshot.ScriptTabs is { } scriptTabs && index < scriptTabs.Length && scriptTabs[index]);
             }
 
             var activeIndex = Math.Clamp(snapshot.ActiveEditorIndex, 0, _sqlEditors.Count - 1);

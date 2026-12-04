@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using FirebirdSql.Data.FirebirdClient;
 using FirebirdStudio.Application.Connections;
+using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Core.Connections;
 using FirebirdStudio.Core.Database;
 using FirebirdStudio.Infrastructure.Connections.Provider;
@@ -144,7 +145,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
 
                 try
                 {
-                    await session.ResultPagesCancellation.CancelAsync().ConfigureAwait(false);
+                    await session.AuxiliaryExecutionCancellation.CancelAsync().ConfigureAwait(false);
                     await parallelCompletion.WaitAsync(cancellationToken).ConfigureAwait(false);
                     await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
                     try
@@ -160,9 +161,9 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                 {
                     lock (_parallelSync)
                     {
-                        session.ResultPagesCancellation.Dispose();
+                        session.AuxiliaryExecutionCancellation.Dispose();
                         if (_sessions.ContainsKey(profileId))
-                            session.ResultPagesCancellation = new CancellationTokenSource();
+                            session.AuxiliaryExecutionCancellation = new CancellationTokenSource();
                         session.IsClosing = false;
                     }
                 }
@@ -341,7 +342,8 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         if (allowParallel)
         {
             if (!_operationGate.Wait(0, cancellationToken))
-                return await ExecuteOnAuxiliaryConnectionAsync(profileId, sql, parameters, expectedSession, cancellationToken)
+                return await UseAuxiliaryConnectionAsync(profileId, expectedSession,
+                        (connection, token) => connection.ExecuteSqlAsync(sql, parameters, token), cancellationToken)
                     .ConfigureAwait(false);
         }
         else
@@ -370,32 +372,28 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         return session;
     }
 
-    private async Task<SqlExecutionResult> ExecuteOnAuxiliaryConnectionAsync(Guid profileId, string sql,
-        IReadOnlyDictionary<string, object?>? parameters, ConnectionSessionInfo? expectedSession,
-        CancellationToken cancellationToken, int pageSize = 500,
-        Func<SqlExecutionResult, CancellationToken, Task<bool>>? continueAfterPage = null)
+    private async Task<TResult> UseAuxiliaryConnectionAsync<TResult>(Guid profileId, ConnectionSessionInfo? expectedSession,
+        Func<IFirebirdProviderConnection, CancellationToken, Task<TResult>> execute,
+        CancellationToken cancellationToken, bool cancelOnDisconnect = false)
     {
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ActiveSession session;
-        CancellationTokenSource? pageCancellation;
+        CancellationTokenSource? sessionCancellation;
         lock (_parallelSync)
         {
             session = GetSqlSession(profileId, expectedSession);
-            pageCancellation = continueAfterPage is null ? null :
-                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.ResultPagesCancellation.Token);
+            sessionCancellation = !cancelOnDisconnect ? null :
+                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.AuxiliaryExecutionCancellation.Token);
             session.ParallelQueries.Add(completed.Task);
         }
 
-        using var pageLifetime = pageCancellation;
-        cancellationToken = pageLifetime?.Token ?? cancellationToken;
+        using var executionLifetime = sessionCancellation;
+        cancellationToken = executionLifetime?.Token ?? cancellationToken;
         try
         {
             await using var connection = await OpenAuxiliaryConnectionAsync(session.AuxiliaryConnectionString, cancellationToken)
                 .ConfigureAwait(false);
-            return continueAfterPage is null
-                ? await connection.ExecuteSqlAsync(sql, parameters, cancellationToken).ConfigureAwait(false)
-                : await connection.ReadSqlPagesAsync(sql, parameters, pageSize, continueAfterPage, cancellationToken)
-                    .ConfigureAwait(false);
+            return await execute(connection, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -413,8 +411,103 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         CancellationToken cancellationToken)
     {
         if (pageSize is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(pageSize));
-        return ExecuteOnAuxiliaryConnectionAsync(session.ProfileId, sql, parameters, session,
-            cancellationToken, pageSize, continueAfterPage);
+        return UseAuxiliaryConnectionAsync(session.ProfileId, session,
+            (connection, token) => connection.ReadSqlPagesAsync(sql, parameters, pageSize, continueAfterPage, token),
+            cancellationToken, cancelOnDisconnect: true);
+    }
+
+    public Task<SqlExecutionResult> ExecuteScriptAsync(
+        ConnectionSessionInfo session, IReadOnlyList<SqlScriptCommand> commands,
+        Func<int, SqlExecutionResult?, Task> reportProgress, CancellationToken cancellationToken,
+        ISqlEditorTransaction? transaction = null)
+    {
+        if (commands.Count == 0) throw new ArgumentException("A script needs at least one command.", nameof(commands));
+        var hasBoundaries = commands.Any(command => command.Control != SqlScriptTransactionControl.None);
+        if (transaction is not null && hasBoundaries)
+            throw new InvalidOperationException("Use the editor transaction buttons to finish a manual transaction.");
+        return transaction is not null
+            ? ExecuteCommandsAsync(transaction.ExecuteAsync, cancellationToken)
+            : UseAuxiliaryConnectionAsync(session.ProfileId, session,
+                (connection, token) => ExecuteCommandsAsync(connection.ExecuteSqlAsync, token,
+                    hasBoundaries ? connection.BeginEditorTransaction : null),
+                cancellationToken, cancelOnDisconnect: true);
+
+        async Task<SqlExecutionResult> ExecuteCommandsAsync(
+            Func<string, IReadOnlyDictionary<string, object?>?, CancellationToken, Task<SqlExecutionResult>> execute,
+            CancellationToken token, Func<ISqlEditorTransaction>? beginSegment = null)
+        {
+            var empty = new SqlExecutionResult([], [], -1, false, TimeSpan.Zero);
+            SqlExecutionResult? last = null;
+            ISqlEditorTransaction? segment = null;
+            try
+            {
+                for (var index = 0; index < commands.Count; index++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await reportProgress(index, null).ConfigureAwait(false);
+                    var command = commands[index];
+                    if (command.Control == SqlScriptTransactionControl.None)
+                    {
+                        segment ??= beginSegment?.Invoke();
+                        last = segment is not null
+                            ? await segment.ExecuteAsync(command.Sql, command.Parameters, token).ConfigureAwait(false)
+                            : await execute(command.Sql, command.Parameters, token).ConfigureAwait(false);
+                        await reportProgress(index, last).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (segment is not null)
+                        {
+                            await segment.FinishAsync(command.Control == SqlScriptTransactionControl.Commit).ConfigureAwait(false);
+                            await segment.DisposeAsync().ConfigureAwait(false);
+                            segment = null;
+                        }
+                        await reportProgress(index, empty).ConfigureAwait(false);
+                    }
+                }
+                if (segment is not null)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await segment.FinishAsync(commit: true).ConfigureAwait(false);
+                }
+                return last ?? empty;
+            }
+            finally
+            {
+                if (segment is not null)
+                    await segment.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    public Task<ISqlEditorTransaction> OpenEditorTransactionAsync(ConnectionSessionInfo session,
+        CancellationToken cancellationToken)
+    {
+        var ready = new TaskCompletionSource<ISqlEditorTransaction>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = RunAsync();
+        return ready.Task;
+
+        async Task RunAsync()
+        {
+            try
+            {
+                await UseAuxiliaryConnectionAsync(session.ProfileId, session, async (connection, lifetime) =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    lifetime.ThrowIfCancellationRequested();
+                    var lease = new SqlEditorTransactionLease(connection.BeginEditorTransaction(), lifetime);
+                    ready.SetResult(lease);
+                    try { await lease.Completion.WaitAsync(lifetime).ConfigureAwait(false); }
+                    finally { await lease.ShutdownAsync().ConfigureAwait(false); }
+                    return true;
+                }, CancellationToken.None, cancelOnDisconnect: true).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                ready.TrySetException(exception);
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -433,7 +526,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                     _disposed = true;
                     parallelCompletion = Task.WhenAll(_sessions.Values.SelectMany(session => session.ParallelQueries));
                 }
-                await Task.WhenAll(_sessions.Values.Select(session => session.ResultPagesCancellation.CancelAsync()))
+                await Task.WhenAll(_sessions.Values.Select(session => session.AuxiliaryExecutionCancellation.CancelAsync()))
                     .ConfigureAwait(false);
                 await parallelCompletion.ConfigureAwait(false);
                 List<Exception>? errors = null;
@@ -442,7 +535,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                     if (!_sessions.TryRemove(pair.Key, out var session))
                         continue;
 
-                    session.ResultPagesCancellation.Dispose();
+                    session.AuxiliaryExecutionCancellation.Dispose();
                     try { await session.DisposeBrowserAsync().ConfigureAwait(false); }
                     catch (Exception exception) { (errors ??= []).Add(exception); }
 
@@ -473,7 +566,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         public ConnectionSessionInfo Info { get; } = info;
         public string AuxiliaryConnectionString { get; } = browseConnectionString;
         public HashSet<Task> ParallelQueries { get; } = [];
-        public CancellationTokenSource ResultPagesCancellation { get; set; } = new();
+        public CancellationTokenSource AuxiliaryExecutionCancellation { get; set; } = new();
         public bool IsClosing { get; set; }
         public IFirebirdProviderConnection? Browser { get; set; }
 

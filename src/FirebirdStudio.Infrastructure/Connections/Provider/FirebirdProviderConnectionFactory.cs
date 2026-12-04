@@ -671,10 +671,11 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
             private async Task<SqlExecutionResult> ExecuteSqlCoreAsync(
                 string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
                 Func<SqlExecutionResult, CancellationToken, Task<bool>>? continueAfterPage,
-                CancellationToken cancellationToken)
+                CancellationToken cancellationToken, DbTransaction? existingTransaction = null)
             {
                 var stopwatch = Stopwatch.StartNew();
-                await using var transaction = connection.BeginTransaction();
+                await using var ownedTransaction = existingTransaction is null ? connection.BeginTransaction() : null;
+                var transaction = existingTransaction ?? ownedTransaction!;
                 try
                 {
                     var columns = new List<string>();
@@ -777,18 +778,19 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                     }
                 }
 
-                await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+                if (ownedTransaction is not null)
+                    await ownedTransaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
                 stopwatch.Stop();
                 return new SqlExecutionResult(columns, rows, rowsAffected, hasMoreRows, stopwatch.Elapsed)
                 {
                     SortValues = sortValues
                 };
             }
-            catch (Exception executionException)
+            catch (Exception executionException) when (ownedTransaction is not null)
             {
                 try
                 {
-                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    await ownedTransaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception rollbackException)
                 {
@@ -799,6 +801,39 @@ internal sealed class FirebirdProviderConnectionFactory : IFirebirdProviderConne
                 }
 
                 throw;
+            }
+        }
+
+        public ISqlEditorTransaction BeginEditorTransaction() => new EditorTransaction(this, connection.BeginTransaction());
+
+        private sealed class EditorTransaction(FirebirdProviderConnection owner, DbTransaction transaction) : ISqlEditorTransaction
+        {
+            public bool IsOpen { get; private set; } = true;
+
+            public Task<SqlExecutionResult> ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters,
+                CancellationToken cancellationToken) =>
+                owner.ExecuteSqlCoreAsync(sql, parameters, 500, null, cancellationToken, transaction);
+
+            public Task<SqlExecutionResult> ReadPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters,
+                int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
+                CancellationToken cancellationToken) =>
+                owner.ExecuteSqlCoreAsync(sql, parameters, pageSize, continueAfterPage, cancellationToken, transaction);
+
+            public async Task FinishAsync(bool commit)
+            {
+                if (!IsOpen)
+                    return;
+                if (commit)
+                    await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+                else
+                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                IsOpen = false;
+            }
+
+            public async ValueTask DisposeAsync()
+            {
+                try { await FinishAsync(commit: false).ConfigureAwait(false); }
+                finally { await transaction.DisposeAsync().ConfigureAwait(false); }
             }
         }
 

@@ -23,6 +23,11 @@ public sealed partial class MainWindow
         public QueuedSqlExecution? Running { get; set; }
         public Task? QueueTask { get; set; }
         public bool IsClosing { get; set; }
+        public bool IsScript { get; set; }
+        public bool ManualTransactions { get; set; }
+        public bool FinishingTransaction { get; set; }
+        public ISqlEditorTransaction? Transaction { get; set; }
+        public ConnectionSessionInfo? TransactionSession { get; set; }
     }
 
     private sealed class SqlEditorOutput
@@ -39,6 +44,7 @@ public sealed partial class MainWindow
         public ConnectionSessionInfo Session { get; } = session;
         public string Sql { get; } = sql;
         public IReadOnlyDictionary<string, object?>? Parameters { get; } = parameters;
+        public IReadOnlyList<SqlScriptCommand>? Script { get; init; }
         public CancellationTokenSource? Cancellation { get; set; }
         public Task CancellationRequest { get; set; } = Task.CompletedTask;
         public DateTimeOffset StartedAt { get; set; }

@@ -190,7 +190,7 @@ public static partial class SqlCompletionCatalog
         return text[start..end];
     }
 
-    private static string RemoveCommentsAndStrings(string sql)
+    internal static string RemoveCommentsAndStrings(string sql)
     {
         static string Mask(Match match) => new(' ', match.Length);
         sql = Regex.Replace(sql, @"/\*.*?\*/|--[^\r\n]*", Mask,

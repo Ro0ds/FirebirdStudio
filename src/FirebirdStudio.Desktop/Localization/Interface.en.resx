@@ -368,6 +368,31 @@
   <data name="SqlResultFinalRowRange" xml:space="preserve"><value>Rows {0:N0}–{1:N0} · {2:N0} total</value></data>
   <data name="SqlResultCachedRowRange" xml:space="preserve"><value>Rows {0:N0}–{1:N0}</value></data>
   <data name="PreviousSqlResultPageHint" xml:space="preserve"><value>Go back to a recent page. Up to four previous pages are kept in memory.</value></data>
+  <data name="ExecuteSqlScript" xml:space="preserve"><value>Execute SQL script</value></data>
+  <data name="ExecuteSqlScriptHint" xml:space="preserve"><value>Runs the selection or the entire editor using this tab's transaction mode.</value></data>
+  <data name="SqlScriptParseError" xml:space="preserve"><value>Line {0}: {1}</value></data>
+  <data name="SqlScriptCommandProgress" xml:space="preserve"><value>Script command {0}/{1} · line {2}</value></data>
+  <data name="SqlScriptCompleted" xml:space="preserve"><value>Script completed. {0} commands committed.</value></data>
+  <data name="SqlScriptCancelled" xml:space="preserve"><value>Script cancelled. {0} of {1} commands were committed.</value></data>
+  <data name="SqlScriptFailed" xml:space="preserve"><value>Script stopped at command {0}/{1}, line {2}. Commands already committed: {3}.</value></data>
+  <data name="SqlScript" xml:space="preserve"><value>SQL script</value></data>
+  <data name="OpenSqlScript" xml:space="preserve"><value>Open SQL script</value></data>
+  <data name="ManualTransaction" xml:space="preserve"><value>Manual transaction</value></data>
+  <data name="ManualTransactionHint" xml:space="preserve"><value>Keep this tab's SQL and scripts in a transaction until you commit or roll back.</value></data>
+  <data name="CommitTransaction" xml:space="preserve"><value>Commit</value></data>
+  <data name="RollbackTransaction" xml:space="preserve"><value>Rollback</value></data>
+  <data name="SqlTransactionCommitted" xml:space="preserve"><value>Transaction committed.</value></data>
+  <data name="SqlTransactionRolledBack" xml:space="preserve"><value>Transaction rolled back.</value></data>
+  <data name="SqlTransactionPending" xml:space="preserve"><value>Manual transaction open</value></data>
+  <data name="SqlTransactionDifferentConnection" xml:space="preserve"><value>This tab has a transaction open on {0}. Commit or roll it back before executing on another connection.</value></data>
+  <data name="UseEditorTransactionButtons" xml:space="preserve"><value>Use the Commit or Rollback buttons to control this editor transaction.</value></data>
+  <data name="CloseEditorRollsBack" xml:space="preserve"><value>Closing the tab rolls back its open transaction.</value></data>
+  <data name="SqlScriptCompletedManual" xml:space="preserve"><value>Script completed. {0} commands executed. Commit or roll back the transaction.</value></data>
+  <data name="SqlScriptCancelledManual" xml:space="preserve"><value>Script cancelled. {0} of {1} commands executed in manual transaction mode.</value></data>
+  <data name="SqlScriptFailedManual" xml:space="preserve"><value>Script stopped at command {0}/{1}, line {2}. Commands executed in manual transaction mode: {3}.</value></data>
+  <data name="SqlScriptCompletedExplicit" xml:space="preserve"><value>Script completed. Commands executed: {0}.</value></data>
+  <data name="SqlScriptCancelledExplicit" xml:space="preserve"><value>Script cancelled. Commands executed: {0} of {1}. Earlier commits remain in effect.</value></data>
+  <data name="SqlScriptFailedExplicit" xml:space="preserve"><value>Script stopped near command {0}/{1}, line {2}. Commands executed: {3}. Earlier commits remain in effect.</value></data>
   <data name="StopResultPaging" xml:space="preserve"><value>Stop reading</value></data>
   <data name="RunDiagnostics" xml:space="preserve"><value>Run connection diagnostics</value></data>
   <data name="TabQueryExecutionProgress" xml:space="preserve"><value>{0} · {1} · started at {2:T} · {3}</value></data>
