@@ -149,6 +149,8 @@
             </MenuItem>
             <MenuItem Header="{loc:StudioText ExecuteSqlScript}" x:Name="ExecuteSqlScriptMenuItem"
                       IsEnabled="{Binding #ExecuteMenuItem.IsEnabled}" ToolTip.Tip="{loc:StudioText ExecuteSqlScriptHint}" />
+            <MenuItem Header="{loc:StudioText ExecuteScriptBatch}" x:Name="ExecuteScriptBatchMenuItem"
+                      IsEnabled="{Binding #ExecuteMenuItem.IsEnabled}" />
             <MenuItem Header="{loc:StudioText AutocompleteShortcut}" x:Name="SqlAutocompleteMenuItem" IsEnabled="False" />
             <MenuItem Header="{loc:StudioText FormatSql}" x:Name="FormatSqlMenuItem" InputGesture="Ctrl+Shift+F">
               <MenuItem.Icon>
