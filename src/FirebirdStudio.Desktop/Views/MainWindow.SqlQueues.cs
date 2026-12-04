@@ -215,7 +215,7 @@ public sealed partial class MainWindow
                 rows.Add(CreateQueueRow(editor, active));
             rows.AddRange(editor.Pending.Select(request => CreateQueueRow(editor, request)));
             if (rows.Count > 0)
-                groups.Add(new QueryQueueWindow.Group(EditorTitle(editor), rows, () => StopEditorQueries(editor)));
+                groups.Add(new QueryQueueWindow.Group(editor, EditorTitle(editor), rows, () => StopEditorQueries(editor)));
         }
         window.ShowGroups(groups);
     }
@@ -224,12 +224,12 @@ public sealed partial class MainWindow
     {
         var isActive = ReferenceEquals(editor.Running, request);
         var cancelling = request.Cancellation?.IsCancellationRequested == true;
-        var status = T(cancelling ? "QueueCancelling" : isActive ? "QueueRunning" : "QueuePending");
         const int previewLength = 140;
         var sql = request.Sql[..Math.Min(request.Sql.Length, previewLength)].Replace('\r', ' ').Replace('\n', ' ');
         if (request.Sql.Length > previewLength)
             sql += "…";
-        return new QueryQueueWindow.Row(request.BatchFileName ?? sql, request.Session.ProfileName, status, !cancelling, () =>
+        return new QueryQueueWindow.Row(request, request.BatchFileName ?? sql, request.Session.ProfileName,
+            isActive, cancelling, request.StartTimestamp, () =>
         {
             if (ReferenceEquals(editor.Running, request))
                 RequestQueryCancellation(editor);

@@ -561,4 +561,8 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="Functions" xml:space="preserve"><value>Funções</value></data>
   <data name="Udfs" xml:space="preserve"><value>Funções externas (UDFs)</value></data>
   <data name="NativeFunctions" xml:space="preserve"><value>Funções nativas</value></data>
+  <data name="QueueActiveCount" xml:space="preserve"><value>Em execução: {0:N0}</value></data>
+  <data name="QueueWaitingCount" xml:space="preserve"><value>Aguardando: {0:N0}</value></data>
+  <data name="QueueRemoveItem" xml:space="preserve"><value>Remover da fila</value></data>
+  <data name="QueueElapsedHint" xml:space="preserve"><value>Tempo decorrido</value></data>
 </root>
