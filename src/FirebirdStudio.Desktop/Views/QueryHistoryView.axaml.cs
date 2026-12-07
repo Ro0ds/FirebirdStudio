@@ -10,10 +10,12 @@ public sealed partial class QueryHistoryView : UserControl
     internal event Action<QueryHistoryEntry>? RestoreRequested;
     internal event EventHandler? ClearRequested;
     internal event EventHandler? CollapseRequested;
+    internal event Action<bool>? ScopeChanged;
 
     public QueryHistoryView()
     {
         InitializeComponent();
+        HistoryScope.SelectionChanged += (_, _) => ScopeChanged?.Invoke(HistoryScope.SelectedIndex == 1);
         HistoryEntries.SelectionChanged += (_, _) =>
         {
             var entry = SelectedEntry;
@@ -49,7 +51,15 @@ public sealed partial class QueryHistoryView : UserControl
         set => HistoryEntries.SelectedItem = value;
     }
 
-    internal void BindEntries(IEnumerable<QueryHistoryEntry> entries) => HistoryEntries.ItemsSource = entries;
+    internal void BindEntries(IReadOnlyList<QueryHistoryEntry> entries)
+    {
+        var selected = SelectedEntry;
+        HistoryEntries.ItemsSource = entries;
+        if (selected is not null && entries.Contains(selected))
+            SelectedEntry = selected;
+    }
+
+    internal void SetScope(bool allTabs) => HistoryScope.SelectedIndex = allTabs ? 1 : 0;
 
     internal void ShowDockControls()
     {

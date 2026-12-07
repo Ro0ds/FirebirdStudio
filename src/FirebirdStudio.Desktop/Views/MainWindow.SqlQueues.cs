@@ -16,6 +16,7 @@ public sealed partial class MainWindow
     {
         public TabItem Tab { get; } = tab;
         public AvaloniaEdit.TextEditor Editor { get; } = editor;
+        public Guid HistoryId { get; set; } = Guid.NewGuid();
         public SqlEditorOutput? Output { get; set; }
         public SqlResultPages? Pages { get; set; }
         public SqlResultPageHistory? PageHistory { get; set; }
@@ -84,6 +85,8 @@ public sealed partial class MainWindow
         output.Results.StopPagingRequested += async (_, _) => await CloseSqlResultPagesAsync(editor, keepHistory: true);
         output.Results.CopyRowRequested += async row =>
             await CopyToClipboardAsync(row, T("CopyingResultRow"), T("ResultRowCopied"));
+        output.Results.CopyExecutionPlanRequested += async plan =>
+            await CopyToClipboardAsync(plan, T("ExecutionPlan"), T("ExecutionPlanCopied"));
         return editor.Output = output;
     }
 
@@ -100,6 +103,7 @@ public sealed partial class MainWindow
         }
 
         _displayedSqlEditor = editor;
+        RefreshQueryHistory();
         var output = GetSqlOutput(editor);
         // Keep realized grids attached when moving between SQL editors.
         if (!_sqlResultsHost.Children.Contains(output.Results))
@@ -215,7 +219,7 @@ public sealed partial class MainWindow
                 rows.Add(CreateQueueRow(editor, active));
             rows.AddRange(editor.Pending.Select(request => CreateQueueRow(editor, request)));
             if (rows.Count > 0)
-                groups.Add(new QueryQueueWindow.Group(EditorTitle(editor), rows, () => StopEditorQueries(editor)));
+                groups.Add(new QueryQueueWindow.Group(editor, EditorTitle(editor), rows, () => StopEditorQueries(editor)));
         }
         window.ShowGroups(groups);
     }
@@ -224,12 +228,12 @@ public sealed partial class MainWindow
     {
         var isActive = ReferenceEquals(editor.Running, request);
         var cancelling = request.Cancellation?.IsCancellationRequested == true;
-        var status = T(cancelling ? "QueueCancelling" : isActive ? "QueueRunning" : "QueuePending");
         const int previewLength = 140;
         var sql = request.Sql[..Math.Min(request.Sql.Length, previewLength)].Replace('\r', ' ').Replace('\n', ' ');
         if (request.Sql.Length > previewLength)
             sql += "…";
-        return new QueryQueueWindow.Row(request.BatchFileName ?? sql, request.Session.ProfileName, status, !cancelling, () =>
+        return new QueryQueueWindow.Row(request, request.BatchFileName ?? sql, request.Session.ProfileName,
+            isActive, cancelling, request.StartTimestamp, () =>
         {
             if (ReferenceEquals(editor.Running, request))
                 RequestQueryCancellation(editor);

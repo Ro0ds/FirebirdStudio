@@ -1,124 +1,123 @@
-using System.Collections.ObjectModel;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using static FirebirdStudio.Desktop.Services.StudioText;
 
 namespace FirebirdStudio.Desktop.Views;
 
-internal sealed class ScriptBatchWindow : Window
+internal sealed partial class ScriptBatchWindow : Window
 {
     internal sealed class Entry(IStorageFile file)
     {
         public IStorageFile File { get; } = file;
         public HashSet<Entry> Prerequisites { get; } = [];
-        public override string ToString() => File.Name;
     }
 
-    private readonly ObservableCollection<Entry> _entries;
-    private readonly ListBox _order = new();
-    private readonly StackPanel _dependencies = new() { Spacing = 4 };
-    private readonly TextBlock _validation = new() { TextWrapping = TextWrapping.Wrap, Classes = { "error" } };
-    private readonly Button _up = new() { Content = T("ScriptBatchMoveUp") };
-    private readonly Button _down = new() { Content = T("ScriptBatchMoveDown") };
+    private readonly Entry[] _entries;
 
     public ScriptBatchWindow(IReadOnlyList<IStorageFile> files)
     {
-        Title = T("ExecuteScriptBatch");
-        Width = 660;
-        Height = 450;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        _entries = new(files.Select(file => new Entry(file)));
-        _order.ItemsSource = _entries;
-        _order.SelectionChanged += (_, _) => RefreshSelection();
-        _up.Click += (_, _) => Move(-1);
-        _down.Click += (_, _) => Move(1);
-        var cancel = new Button { Content = T("Cancel"), IsCancel = true };
-        var run = new Button { Content = T("Execute"), IsDefault = true };
-        cancel.Click += (_, _) => Close();
-        run.Click += (_, _) => Confirm();
+        InitializeComponent();
+        _entries = files.Select(file => new Entry(file)).ToArray();
+        for (var position = 0; position < _entries.Length; position++)
+            OrderList.Items.Add(CreateFileLabel(_entries[position], position));
 
-        var orderPanel = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 6 };
-        orderPanel.Children.Add(new TextBlock { Text = T("ScriptBatchOrder") });
-        Grid.SetRow(_order, 1);
-        orderPanel.Children.Add(_order);
-        var reorder = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _up, _down } };
-        Grid.SetRow(reorder, 2);
-        orderPanel.Children.Add(reorder);
-        var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new("Auto,*,Auto,Auto"), RowSpacing = 10 };
-        layout.Children.Add(new TextBlock { Text = T("ScriptBatchHint"), TextWrapping = TextWrapping.Wrap });
-        var columns = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 14 };
-        Grid.SetRow(columns, 1);
-        columns.Children.Add(orderPanel);
-        var dependencyScroll = new ScrollViewer { Content = _dependencies };
-        Grid.SetColumn(dependencyScroll, 1);
-        columns.Children.Add(dependencyScroll);
-        layout.Children.Add(columns);
-        Grid.SetRow(_validation, 2);
-        layout.Children.Add(_validation);
-        var actions = new StackPanel
+        OrderList.SelectionChanged += (_, _) => RefreshSelection();
+        MoveUpButton.Click += (_, _) => Move(-1);
+        MoveDownButton.Click += (_, _) => Move(1);
+        CancelButton.Click += (_, _) => Close();
+        RunButton.Click += (_, _) =>
         {
-            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8, Children = { cancel, run }
+            if (ValidateOrder())
+                Close(_entries);
         };
-        Grid.SetRow(actions, 3);
-        layout.Children.Add(actions);
-        Content = layout;
-        _order.SelectedIndex = 0;
+        OrderList.SelectedIndex = 0;
+        RefreshSelection();
+        ValidateOrder();
     }
 
     private void Move(int direction)
     {
-        var selected = _order.SelectedIndex;
+        var selected = OrderList.SelectedIndex;
         var target = selected + direction;
-        if (selected < 0 || target < 0 || target >= _entries.Count)
+        if (selected < 0 || target < 0 || target >= _entries.Length)
             return;
-        _entries.Move(selected, target);
-        _order.SelectedIndex = target;
-        RefreshSelection();
+        (_entries[selected], _entries[target]) = (_entries[target], _entries[selected]);
+        UpdateFileLabel((TextBlock)OrderList.Items[selected]!, _entries[selected], selected);
+        UpdateFileLabel((TextBlock)OrderList.Items[target]!, _entries[target], target);
+        OrderList.SelectedIndex = target;
+        OrderList.ScrollIntoView(target);
+        ValidateOrder();
     }
 
     private void RefreshSelection()
     {
-        _validation.Text = null;
-        _dependencies.Children.Clear();
-        _up.IsEnabled = _order.SelectedIndex > 0;
-        _down.IsEnabled = _order.SelectedIndex >= 0 && _order.SelectedIndex < _entries.Count - 1;
-        if (_order.SelectedItem is not Entry selected)
+        var selectedIndex = OrderList.SelectedIndex;
+        DependencyList.Children.Clear();
+        MoveUpButton.IsEnabled = selectedIndex > 0;
+        MoveDownButton.IsEnabled = selectedIndex >= 0 && selectedIndex < _entries.Length - 1;
+        if (selectedIndex < 0)
             return;
-        _dependencies.Children.Add(new TextBlock
+
+        var selected = _entries[selectedIndex];
+        DependencyHeading.Text = T("ScriptBatchPrerequisites", selected.File.Name);
+        ToolTip.SetTip(DependencyHeading, selected.File.Path.LocalPath);
+        DependencyHint.Text = T("ScriptBatchDependencyHint");
+        for (var position = 0; position < _entries.Length; position++)
         {
-            Text = T("ScriptBatchPrerequisites", selected.File.Name), TextWrapping = TextWrapping.Wrap
-        });
-        foreach (var candidate in _entries.Where(item => item != selected))
-        {
-            var check = new CheckBox { Content = candidate.File.Name, IsChecked = selected.Prerequisites.Contains(candidate) };
+            var candidate = _entries[position];
+            var eligible = position < selectedIndex;
+            var isRequired = selected.Prerequisites.Contains(candidate);
+            if (!eligible && !isRequired)
+                continue;
+
+            var label = CreateFileLabel(candidate, position);
+            var check = new CheckBox { Content = label, IsChecked = isRequired };
+            ToolTip.SetTip(check, candidate.File.Path.LocalPath);
             check.Click += (_, _) =>
             {
                 if (check.IsChecked == true)
                     selected.Prerequisites.Add(candidate);
                 else
                     selected.Prerequisites.Remove(candidate);
-                _validation.Text = null;
+                if (!eligible)
+                    RefreshSelection();
+                ValidateOrder();
             };
-            _dependencies.Children.Add(check);
+            DependencyList.Children.Add(check);
         }
+
+        if (DependencyList.Children.Count == 0)
+            DependencyHint.Text = T("ScriptBatchNoEarlierFiles");
     }
 
-    private void Confirm()
+    private static TextBlock CreateFileLabel(Entry entry, int position)
     {
+        var label = new TextBlock { Classes = { "batch-file" } };
+        UpdateFileLabel(label, entry, position);
+        return label;
+    }
+
+    private static void UpdateFileLabel(TextBlock label, Entry entry, int position)
+    {
+        label.Text = $"{position + 1}. {entry.File.Name}";
+        ToolTip.SetTip(label, entry.File.Path.LocalPath);
+    }
+
+    private bool ValidateOrder()
+    {
+        string? error = null;
         var preceding = new HashSet<Entry>();
         foreach (var entry in _entries)
         {
             if (entry.Prerequisites.FirstOrDefault(dependency => !preceding.Contains(dependency)) is { } invalid)
             {
-                _validation.Text = T("ScriptBatchInvalidOrder", invalid.File.Name, entry.File.Name);
-                return;
+                error = T("ScriptBatchInvalidOrder", invalid.File.Name, entry.File.Name);
+                break;
             }
             preceding.Add(entry);
         }
-        Close(_entries.ToArray());
+        ValidationMessage.Text = error;
+        RunButton.IsEnabled = error is null && _entries.Length > 0;
+        return RunButton.IsEnabled;
     }
 }

@@ -25,6 +25,7 @@ public sealed record SqlExecutionResult(
 {
     /// <summary>Comparable values for the materialized cells, with null for SQL NULL or unavailable values.</summary>
     public IReadOnlyList<IReadOnlyList<IComparable?>>? SortValues { get; init; }
+    public string? ExecutionPlan { get; init; }
 }
 
 public sealed record SqlScriptCommand(string Sql, int Line, IReadOnlyDictionary<string, object?>? Parameters,

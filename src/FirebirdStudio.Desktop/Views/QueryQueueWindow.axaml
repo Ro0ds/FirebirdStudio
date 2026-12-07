@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:FirebirdStudio.Desktop.Services"
+        x:Class="FirebirdStudio.Desktop.Views.QueryQueueWindow"
+        Title="{loc:StudioText SqlQueue}" Width="720" Height="480" MinWidth="460" MinHeight="300"
+        Background="{DynamicResource StudioWorkspaceBrush}" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Border.queue-group">
+      <Setter Property="Background" Value="{DynamicResource StudioSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioDividerBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Border.queue-header, Border.queue-row">
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioDividerBrush}" />
+    </Style>
+    <Style Selector="Border.queue-row.active">
+      <Setter Property="Background" Value="{DynamicResource StudioListSelectionBrush}" />
+    </Style>
+    <Style Selector="TextBlock.queue-sql">
+      <Setter Property="FontFamily" Value="{DynamicResource StudioMonospaceFont}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Padding="16,12" Background="{DynamicResource StudioSurfaceBrush}"
+            BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1">
+      <StackPanel Orientation="Horizontal" Spacing="16">
+        <TextBlock x:Name="ActiveCount" Classes="panel-title" />
+        <TextBlock x:Name="WaitingCount" Classes="secondary" />
+      </StackPanel>
+    </Border>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="GroupsPanel" Margin="16,12" Spacing="12" />
+    </ScrollViewer>
+    <TextBlock Grid.Row="1" x:Name="EmptyState" Text="{loc:StudioText EmptyQueryQueue}"
+               Classes="secondary" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+    <Border Grid.Row="2" Padding="16,10" Background="{DynamicResource StudioSurfaceBrush}"
+            BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,1,0,0">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="StopAllButton" Content="{loc:StudioText StopAllQueues}" Classes="action compact" />
+        <Button x:Name="CloseButton" Content="{loc:StudioText Close}" Classes="action compact" IsCancel="True" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>
