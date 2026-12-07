@@ -555,12 +555,18 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="ScriptBatchOrder" xml:space="preserve"><value>Ordem de execução</value></data>
   <data name="ScriptBatchHint" xml:space="preserve"><value>Ordene os arquivos e marque quais scripts precisam ter sucesso antes de cada arquivo. Scripts independentes continuam após uma falha.</value></data>
   <data name="ScriptBatchPrerequisites" xml:space="preserve"><value>Pré-requisitos de {0}</value></data>
+  <data name="ScriptBatchDependencyHint" xml:space="preserve"><value>Marque os scripts que precisam terminar com sucesso.</value></data>
+  <data name="ScriptBatchNoEarlierFiles" xml:space="preserve"><value>Nenhum script vem antes deste na ordem de execução.</value></data>
   <data name="ScriptBatchInvalidOrder" xml:space="preserve"><value>{0} deve vir antes de {1}. Remova a dependência se essa ordem for intencional.</value></data>
   <data name="ScriptBatchSkipped" xml:space="preserve"><value>Pulado. Pré-requisitos sem sucesso: {0}.</value></data>
   <data name="ScriptBatchModeChanged" xml:space="preserve"><value>O modo de transação da aba mudou. Abra o lote novamente.</value></data>
   <data name="Functions" xml:space="preserve"><value>Funções</value></data>
   <data name="Udfs" xml:space="preserve"><value>Funções externas (UDFs)</value></data>
   <data name="NativeFunctions" xml:space="preserve"><value>Funções nativas</value></data>
+  <data name="QueueActiveCount" xml:space="preserve"><value>Em execução: {0:N0}</value></data>
+  <data name="QueueWaitingCount" xml:space="preserve"><value>Aguardando: {0:N0}</value></data>
+  <data name="QueueRemoveItem" xml:space="preserve"><value>Remover da fila</value></data>
+  <data name="QueueElapsedHint" xml:space="preserve"><value>Tempo decorrido</value></data>
   <data name="HistoryCurrentTab" xml:space="preserve"><value>Aba atual</value></data>
   <data name="HistoryAllTabs" xml:space="preserve"><value>Histórico geral</value></data>
 </root>
