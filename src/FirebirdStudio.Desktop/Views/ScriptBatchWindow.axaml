@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:FirebirdStudio.Desktop.Services"
+        x:Class="FirebirdStudio.Desktop.Views.ScriptBatchWindow"
+        Title="{loc:StudioText ExecuteScriptBatch}" Width="760" Height="500" MinWidth="600" MinHeight="360"
+        Background="{DynamicResource StudioWorkspaceBrush}" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Border.batch-panel">
+      <Setter Property="Background" Value="{DynamicResource StudioSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioDividerBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Padding="16,12" Background="{DynamicResource StudioSurfaceBrush}"
+            BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1">
+      <StackPanel Spacing="5">
+        <TextBlock Classes="panel-title" Text="{loc:StudioText ExecuteScriptBatch}" />
+        <TextBlock Classes="secondary" Text="{loc:StudioText ScriptBatchHint}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+    <Grid Grid.Row="1" Margin="16,12" ColumnDefinitions="*,*" ColumnSpacing="12">
+      <Border Classes="batch-panel">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+          <TextBlock Classes="panel-title" Text="{loc:StudioText ScriptBatchOrder}" />
+          <ListBox Grid.Row="1" x:Name="OrderList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="MoveUpButton" Classes="action compact" Content="{loc:StudioText ScriptBatchMoveUp}" />
+            <Button x:Name="MoveDownButton" Classes="action compact" Content="{loc:StudioText ScriptBatchMoveDown}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Grid.Column="1" Classes="batch-panel">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+          <TextBlock x:Name="DependencyHeading" Classes="panel-title" TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Row="1" x:Name="DependencyHint" Classes="secondary" TextWrapping="Wrap" />
+          <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="DependencyList" Spacing="4" />
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+    <Border Grid.Row="2" Padding="16,10" Background="{DynamicResource StudioSurfaceBrush}"
+            BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <TextBlock x:Name="ValidationMessage" Classes="error" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"
+                    VerticalAlignment="Center" Spacing="8">
+          <Button x:Name="CancelButton" Classes="action compact" Content="{loc:StudioText Cancel}" IsCancel="True" />
+          <Button x:Name="RunButton" Classes="action compact" Content="{loc:StudioText Execute}" IsDefault="True" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

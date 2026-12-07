@@ -553,6 +553,8 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="ScriptBatchOrder" xml:space="preserve"><value>Execution order</value></data>
   <data name="ScriptBatchHint" xml:space="preserve"><value>Order the files and select which scripts must succeed before each file runs. Independent scripts continue after a failure.</value></data>
   <data name="ScriptBatchPrerequisites" xml:space="preserve"><value>Prerequisites for {0}</value></data>
+  <data name="ScriptBatchDependencyHint" xml:space="preserve"><value>Select the scripts that must finish successfully.</value></data>
+  <data name="ScriptBatchNoEarlierFiles" xml:space="preserve"><value>No scripts come before this one in the execution order.</value></data>
   <data name="ScriptBatchInvalidOrder" xml:space="preserve"><value>{0} must come before {1}. Remove the dependency if this order is intentional.</value></data>
   <data name="ScriptBatchSkipped" xml:space="preserve"><value>Skipped. Prerequisites did not succeed: {0}.</value></data>
   <data name="ScriptBatchModeChanged" xml:space="preserve"><value>The tab’s transaction mode changed. Open the batch again.</value></data>
