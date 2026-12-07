@@ -329,8 +329,18 @@ public sealed partial class MainWindow : Window
             Dispatcher.UIThread.Post(AttachMetadataTreeScrollViewer);
         this.FindControl<MenuItem>("AddConnectionMenuItem")!.Click += OnAddConnectionClick;
         this.FindControl<MenuItem>("CompareSchemasMenuItem")!.Click += async (_, _) =>
-            await new SchemaComparisonWindow(_sessionManager, SelectedConnection?.Id,
-                async sql => await CopyToClipboardAsync(sql, T("SchemaCopySql"), T("SchemaSqlCopied"))).ShowDialog(this);
+        {
+            var comparison = new SchemaComparisonWindow(_sessionManager, SelectedConnection?.Id,
+                async sql => await CopyToClipboardAsync(sql, T("SchemaCopySql"), T("SchemaSqlCopied")));
+            await comparison.ShowDialog(this);
+            foreach (var profileId in comparison.AppliedTargets)
+            {
+                _completionMetadataCache.Remove(profileId);
+                _completionDomainCache.Remove(profileId);
+            }
+            if (SelectedConnection is { } profile && comparison.AppliedTargets.Contains(profile.Id))
+                await RefreshMetadataAsync(profile);
+        };
         this.FindControl<MenuItem>("ExitMenuItem")!.Click += (_, _) => Close();
         _editButton.Click += OnEditConnectionClick;
         _removeButton.Click += OnRemoveConnectionClick;
@@ -938,7 +948,10 @@ public sealed partial class MainWindow : Window
     private Task<bool> ConfirmDeleteConnectionAsync(ConnectionProfile profile) =>
         ConfirmConnectionActionAsync(T("DeleteConnection"), T("ConfirmDeleteConnection", profile.Name), T("Delete"));
 
-    private Task<bool> ConfirmConnectionActionAsync(string title, string message, string action)
+    private Task<bool> ConfirmConnectionActionAsync(string title, string message, string action) =>
+        ConfirmConnectionActionAsync(this, title, message, action);
+
+    internal static Task<bool> ConfirmConnectionActionAsync(Window owner, string title, string message, string action)
     {
         var confirmation = new Window
         {
@@ -976,7 +989,7 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        return confirmation.ShowDialog<bool>(this);
+        return confirmation.ShowDialog<bool>(owner);
     }
 
     private static Button CreateDialogButton(string text, Action onClick)

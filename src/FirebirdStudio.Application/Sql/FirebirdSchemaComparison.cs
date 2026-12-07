@@ -13,6 +13,19 @@ public sealed record SchemaComparisonResult(IReadOnlyList<SchemaDifference> Diff
 
 public static class FirebirdSchemaComparison
 {
+    public static Task ApplyAsync(IFirebirdSessionManager sessions, ConnectionSessionInfo target,
+        string migrationSql, CancellationToken cancellationToken)
+    {
+        var statements = FirebirdSqlScriptParser.Parse(migrationSql);
+        if (statements.Count == 0 || statements.Any(item => item.Control != SqlScriptTransactionControl.None))
+            throw new ArgumentException("A migration must contain SQL without transaction commands.", nameof(migrationSql));
+
+        var commands = statements.Select(item => new SqlScriptCommand(item.Sql, item.Line, null)).ToList();
+        // An explicit final commit makes the script runner use one transaction for all DDL.
+        commands.Add(new SqlScriptCommand(string.Empty, statements[^1].Line, null, SqlScriptTransactionControl.Commit));
+        return sessions.ExecuteScriptAsync(target, commands, (_, _) => Task.CompletedTask, cancellationToken);
+    }
+
     public static SchemaComparisonResult Compare(DatabaseSchemaSnapshot source, DatabaseSchemaSnapshot target)
     {
         var differences = new List<SchemaDifference>();

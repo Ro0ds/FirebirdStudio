@@ -253,9 +253,11 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("ADD CONSTRAINT \"CK_CHILD\"", comparison.MigrationSql);
             Assert.Contains("DEFAULT 'ok'", comparison.MigrationSql);
             Assert.DoesNotContain("DROP", comparison.MigrationSql);
-            var commands = FirebirdSqlScriptParser.Parse(comparison.MigrationSql);
-            foreach (var command in commands)
-                await Execute(to, command.Sql);
+            await Assert.ThrowsAnyAsync<Exception>(() => FirebirdSchemaComparison.ApplyAsync(sessions, to,
+                "CREATE TABLE ROLLBACK_TEST (ID INTEGER); ALTER TABLE NO_SUCH_TABLE ADD ID INTEGER;", token));
+            Assert.DoesNotContain((await sessions.GetSchemaSnapshotAsync(to, token)).Relations,
+                relation => relation.Name == "ROLLBACK_TEST");
+            await FirebirdSchemaComparison.ApplyAsync(sessions, to, comparison.MigrationSql, token);
 
             var migrated = await sessions.GetSchemaSnapshotAsync(to, token);
             var remaining = FirebirdSchemaComparison.Compare(sourceSchema, migrated).Differences;

@@ -597,4 +597,10 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="SchemaObjectView" xml:space="preserve"><value>View</value></data>
   <data name="SchemaObjectColumn" xml:space="preserve"><value>Column</value></data>
   <data name="SchemaObjectConstraint" xml:space="preserve"><value>Constraint</value></data>
+  <data name="SchemaApplySql" xml:space="preserve"><value>Apply SQL</value></data>
+  <data name="SchemaApplyConfirm" xml:space="preserve"><value>Apply the generated migration to “{0}”? Firebird will commit the changes together if the whole script succeeds.</value></data>
+  <data name="SchemaApplying" xml:space="preserve"><value>Applying the migration to {0}…</value></data>
+  <data name="SchemaApplyFailed" xml:space="preserve"><value>Could not apply the migration. {0}</value></data>
+  <data name="SchemaApplyChecked" xml:space="preserve"><value>Migration applied. {0}</value></data>
+  <data name="SchemaApplyCheckFailed" xml:space="preserve"><value>Migration committed. The follow-up comparison failed. {0}</value></data>
 </root>

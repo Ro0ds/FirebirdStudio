@@ -12,7 +12,11 @@ namespace FirebirdStudio.Desktop.Views;
 internal sealed partial class SchemaComparisonWindow : Window
 {
     private readonly IFirebirdSessionManager _sessions;
+    private readonly HashSet<Guid> _appliedTargets = [];
     private CancellationTokenSource? _comparison;
+    private bool _applying;
+
+    internal IReadOnlySet<Guid> AppliedTargets => _appliedTargets;
 
     public SchemaComparisonWindow(IFirebirdSessionManager sessions, Guid? selected, Action<string> copy)
     {
@@ -53,7 +57,9 @@ internal sealed partial class SchemaComparisonWindow : Window
         };
         CompareButton.Click += async (_, _) => await CompareAsync();
         CopyButton.Click += (_, _) => copy(MigrationSql.Text);
+        ApplyButton.Click += async (_, _) => await ApplyAsync();
         CloseButton.Click += (_, _) => Close();
+        Closing += (_, args) => args.Cancel = _applying;
         Closed += (_, _) => _comparison?.Cancel();
         ResetResult();
     }
@@ -67,11 +73,12 @@ internal sealed partial class SchemaComparisonWindow : Window
         DifferenceList.ItemsSource = null;
         MigrationSql.Text = string.Empty;
         CopyButton.IsEnabled = false;
+        ApplyButton.IsEnabled = false;
         CompareButton.IsEnabled = HasPair;
         ResultStatus.Text = T(HasPair ? "SchemaReady" : "SchemaSelectPair");
     }
 
-    private async Task CompareAsync()
+    private async Task CompareAsync(bool afterApply = false)
     {
         if (_comparison is not null || !HasPair)
             return;
@@ -100,13 +107,15 @@ internal sealed partial class SchemaComparisonWindow : Window
                 DifferenceList.SelectedIndex = 0;
             MigrationSql.Text = result.MigrationSql;
             CopyButton.IsEnabled = result.MigrationSql.Length > 0;
-            ResultStatus.Text = result.Differences.Count == 0 ? T("SchemaNoDifferences") :
+            ApplyButton.IsEnabled = CopyButton.IsEnabled;
+            var summary = result.Differences.Count == 0 ? T("SchemaNoDifferences") :
                 T("SchemaDifferenceCount", result.Differences.Count, result.Differences.Count(item => item.Sql is not null));
+            ResultStatus.Text = afterApply ? T("SchemaApplyChecked", summary) : summary;
         }
         catch (Exception exception)
         {
             if (!token.IsCancellationRequested)
-                ResultStatus.Text = T("SchemaCompareFailed", exception.Message);
+                ResultStatus.Text = T(afterApply ? "SchemaApplyCheckFailed" : "SchemaCompareFailed", exception.Message);
         }
         finally
         {
@@ -117,5 +126,44 @@ internal sealed partial class SchemaComparisonWindow : Window
                 CompareButton.IsEnabled = HasPair;
             }
         }
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (_applying || _comparison is not null || !ApplyButton.IsEnabled ||
+            TargetBox.SelectedItem is not ConnectionSessionInfo target)
+            return;
+
+        var sql = MigrationSql.Text;
+        _applying = true;
+        ApplyButton.IsEnabled = CloseButton.IsEnabled = CompareButton.IsEnabled = SourceBox.IsEnabled = TargetBox.IsEnabled = false;
+        var confirmed = false;
+        var applied = false;
+        try
+        {
+            confirmed = await MainWindow.ConfirmConnectionActionAsync(this, T("SchemaApplySql"),
+                T("SchemaApplyConfirm", target.ProfileName), T("SchemaApplySql"));
+            if (!confirmed)
+                return;
+
+            ResultStatus.Text = T("SchemaApplying", target.ProfileName);
+            await Task.Run(() => FirebirdSchemaComparison.ApplyAsync(_sessions, target, sql, CancellationToken.None));
+            _appliedTargets.Add(target.ProfileId);
+            applied = true;
+        }
+        catch (Exception exception)
+        {
+            ResultStatus.Text = T("SchemaApplyFailed", exception.Message);
+        }
+        finally
+        {
+            _applying = false;
+            CloseButton.IsEnabled = SourceBox.IsEnabled = TargetBox.IsEnabled = true;
+            CompareButton.IsEnabled = HasPair;
+            ApplyButton.IsEnabled = !confirmed && CopyButton.IsEnabled;
+        }
+
+        if (applied)
+            await CompareAsync(afterApply: true);
     }
 }
