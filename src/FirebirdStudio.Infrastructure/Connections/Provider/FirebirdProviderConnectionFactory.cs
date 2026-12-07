@@ -34,6 +34,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 "'; type: ' || COALESCE(CAST(RDB$TRIGGER_TYPE AS VARCHAR(10)), '?') || '; inactive: ' || " +
                 "COALESCE(CAST(RDB$TRIGGER_INACTIVE AS VARCHAR(1)), '?')",
                 "FROM RDB$TRIGGERS WHERE " + UserObjectsFilter),
+            ("Generators", "TRIM(RDB$GENERATOR_NAME), 'Generator'",
+                "FROM RDB$GENERATORS WHERE " + UserObjectsFilter),
             ("Indexes", "TRIM(RDB$INDEX_NAME), 'Relation: ' || COALESCE(TRIM(RDB$RELATION_NAME), '(expression)') || " +
                 "'; segments: ' || COALESCE(CAST(RDB$SEGMENT_COUNT AS VARCHAR(10)), '?') || '; unique: ' || " +
                 "COALESCE(CAST(RDB$UNIQUE_FLAG AS VARCHAR(1)), '0') || '; inactive: ' || " +
@@ -155,6 +157,9 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 "UNION ALL " +
                 "SELECT CAST('Triggers' AS VARCHAR(16)), TRIM(RDB$TRIGGER_NAME), CAST(NULL AS VARCHAR(63)), " +
                 "CAST('Trigger' AS VARCHAR(255)) FROM RDB$TRIGGERS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 " +
+                "UNION ALL " +
+                "SELECT CAST('Generators' AS VARCHAR(16)), TRIM(RDB$GENERATOR_NAME), CAST(NULL AS VARCHAR(63)), " +
+                "CAST('Generator' AS VARCHAR(255)) FROM RDB$GENERATORS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 " +
                 "UNION ALL " +
                 "SELECT CAST('Indexes' AS VARCHAR(16)), TRIM(RDB$INDEX_NAME), CAST(NULL AS VARCHAR(63)), " +
                 "CAST('Index' AS VARCHAR(255)) FROM RDB$INDICES WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 " +

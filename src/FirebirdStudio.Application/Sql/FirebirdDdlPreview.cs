@@ -4,6 +4,10 @@ namespace FirebirdStudio.Application.Sql;
 
 public static class FirebirdDdlPreview
 {
+    public static string WithPsqlIntroducer(string source) =>
+        string.Equals(FirebirdSqlFormatter.Tokenize(source).FirstOrDefault(token => !token.IsComment).Text,
+            "AS", StringComparison.OrdinalIgnoreCase) ? source : "AS\n" + source;
+
     public static string FormatSource(string kind, string? source) => kind switch
     {
         "View source" => FirebirdSqlFormatter.Format(source),

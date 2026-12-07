@@ -6,9 +6,19 @@ public sealed record DatabaseSchemaSnapshot(IReadOnlyList<SchemaRelation> Relati
 {
     public IReadOnlyList<SchemaCatalogObject> OtherObjects { get; init; } = [];
     public bool SupportsColumnNullabilityDdl { get; init; }
+    public bool SupportsSequenceOptionsDdl { get; init; }
+    public IReadOnlySet<SchemaDependency> ExternalPrerequisites { get; init; } = new HashSet<SchemaDependency>();
 }
 
-public sealed record SchemaCatalogObject(SchemaObject Kind, string Name, string Definition);
+public sealed record SchemaCatalogObject(SchemaObject Kind, string Name, string Definition)
+{
+    public string? CreateSql { get; init; }
+    public IReadOnlyList<SchemaDependency> Dependencies { get; init; } = [];
+    public int? InputCount { get; init; }
+    public int? RequiredInputCount { get; init; }
+    public long? GeneratorStart { get; init; }
+    public int? GeneratorIncrement { get; init; }
+}
 
 public sealed record SchemaRelation(string Name, bool IsView, int RelationType, string? ViewSource,
     IReadOnlyList<SchemaColumn> Columns, IReadOnlyList<SchemaConstraint> Constraints, IReadOnlyList<string> Dependencies)

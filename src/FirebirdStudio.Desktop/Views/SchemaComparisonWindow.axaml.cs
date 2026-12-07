@@ -95,11 +95,18 @@ internal sealed partial class SchemaComparisonWindow : Window
         SourceDefinition.Text = item?.SourceDefinition ?? string.Empty;
         TargetDefinition.Text = item?.TargetDefinition ?? string.Empty;
         DependencyStatus.Text = item is { BlockingDependencies.Count: > 0 }
-            ? T("SchemaDependencyDetails", string.Join(", ", item.BlockingDependencies.Select(
-                dependency => $"{T($"SchemaObject{dependency.Object}")} {dependency.Name}")))
+            ? T("SchemaDependencyDetails", string.Join(", ", item.BlockingDependencies.Select(DescribeDependency)))
             : null;
         DependencyStatus.IsVisible = DependencyStatus.Text is not null;
         ToolTip.SetTip(DependencyStatus, DependencyStatus.Text);
+    }
+
+    private static string DescribeDependency(SchemaDependency dependency)
+    {
+        var kind = T($"SchemaObject{dependency.Object}");
+        return dependency.Arguments is { } arguments
+            ? T("SchemaIncompatibleProcedureCall", dependency.Name, arguments)
+            : $"{kind} {dependency.Name}" + (dependency.Column is null ? string.Empty : $".{dependency.Column}");
     }
 
     private static string DifferenceStatus(SchemaDifference item) =>
@@ -120,7 +127,7 @@ internal sealed partial class SchemaComparisonWindow : Window
         ResultStatus.Text = T(HasPair ? "SchemaReady" : "SchemaSelectPair");
     }
 
-    private async Task CompareAsync(bool afterApply = false)
+    private async Task CompareAsync(int? appliedCommands = null)
     {
         if (_comparison is not null || !HasPair)
             return;
@@ -161,12 +168,16 @@ internal sealed partial class SchemaComparisonWindow : Window
             ApplyButton.IsEnabled = CopyButton.IsEnabled;
             var summary = result.Differences.Count == 0 ? T("SchemaNoDifferences") :
                 T("SchemaDifferenceCount", result.Differences.Count, result.Differences.Count(item => item.Sql is not null));
-            ResultStatus.Text = afterApply ? T("SchemaApplyChecked", summary) : summary;
+            ResultStatus.Text = appliedCommands is { } count
+                ? T("SchemaApplyChecked", count, result.Differences.Count)
+                : summary;
         }
         catch (Exception exception)
         {
             if (!token.IsCancellationRequested)
-                ResultStatus.Text = T(afterApply ? "SchemaApplyCheckFailed" : "SchemaCompareFailed", exception.Message);
+                ResultStatus.Text = appliedCommands is { } count
+                    ? T("SchemaApplyCheckFailed", count, exception.Message)
+                    : T("SchemaCompareFailed", exception.Message);
         }
         finally
         {
@@ -213,7 +224,7 @@ internal sealed partial class SchemaComparisonWindow : Window
         _applying = true;
         ApplyButton.IsEnabled = CloseButton.IsEnabled = CompareButton.IsEnabled = SourceBox.IsEnabled = TargetBox.IsEnabled = false;
         var confirmed = false;
-        var applied = false;
+        int? appliedCommands = null;
         try
         {
             confirmed = await MainWindow.ConfirmConnectionActionAsync(this, T("SchemaApplySql"),
@@ -223,9 +234,8 @@ internal sealed partial class SchemaComparisonWindow : Window
 
             ResultStatus.Text = T("SchemaApplying", target.ProfileName);
             ToolTip.SetTip(ResultStatus, null);
-            await Task.Run(() => FirebirdSchemaComparison.ApplyAsync(_sessions, target, sql, CancellationToken.None));
+            appliedCommands = await Task.Run(() => FirebirdSchemaComparison.ApplyAsync(_sessions, target, sql, CancellationToken.None));
             _appliedTargets.Add(target.ProfileId);
-            applied = true;
         }
         catch (SchemaMigrationException exception)
         {
@@ -248,7 +258,7 @@ internal sealed partial class SchemaComparisonWindow : Window
             ApplyButton.IsEnabled = !confirmed && CopyButton.IsEnabled;
         }
 
-        if (applied)
-            await CompareAsync(afterApply: true);
+        if (appliedCommands is not null)
+            await CompareAsync(appliedCommands);
     }
 }

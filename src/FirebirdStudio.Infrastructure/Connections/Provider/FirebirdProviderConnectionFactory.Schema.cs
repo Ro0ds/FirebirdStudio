@@ -162,6 +162,54 @@ internal sealed partial class FirebirdProviderConnectionFactory
             }).ConfigureAwait(false);
 
             var otherObjects = await ReadOtherSchemaObjectsAsync(ReadAsync, catalogFields, cancellationToken).ConfigureAwait(false);
+            var otherDependencies = new Dictionary<(SchemaObject Kind, string Name), List<SchemaDependency>>();
+            await ReadAsync("""
+                SELECT DISTINCT d.RDB$DEPENDENT_TYPE, d.RDB$DEPENDENT_NAME, d.RDB$DEPENDED_ON_TYPE,
+                       d.RDB$DEPENDED_ON_NAME, d.RDB$FIELD_NAME
+                FROM RDB$DEPENDENCIES d WHERE d.RDB$DEPENDENT_TYPE IN (2, 5)
+                ORDER BY 1, 2, 3, 4, 5
+                """, row =>
+            {
+                var kind = Number(row, 0) == 5 ? SchemaObject.Procedure : SchemaObject.Trigger;
+                var name = ReadName(row, 1)!;
+                var dependency = ReadName(row, 3)!;
+                var field = ReadName(row, 4);
+                var reference = Number(row, 2) switch
+                {
+                    0 or 1 when relations.ContainsKey(dependency) => new SchemaDependency(SchemaObject.Table, dependency, field),
+                    5 => new SchemaDependency(SchemaObject.Procedure, FirebirdDdlPreview.QuoteIdentifier(dependency)),
+                    7 => new SchemaDependency(SchemaObject.Exception, dependency),
+                    9 when !dependency.StartsWith("RDB$", StringComparison.Ordinal) => new SchemaDependency(SchemaObject.Domain, dependency),
+                    14 => new SchemaDependency(SchemaObject.Generator, dependency),
+                    15 => new SchemaDependency(SchemaObject.Function, dependency),
+                    _ => null
+                };
+                if (reference is not null)
+                {
+                    var key = (kind, kind == SchemaObject.Procedure ? FirebirdDdlPreview.QuoteIdentifier(name) : name);
+                    if (!otherDependencies.TryGetValue(key, out var dependencies))
+                        otherDependencies.Add(key, dependencies = []);
+                    dependencies.Add(reference);
+                }
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+            var prerequisites = new HashSet<SchemaDependency>();
+            await ReadAsync("""
+                SELECT RDB$FIELD_NAME FROM RDB$FIELDS
+                WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 AND RDB$FIELD_NAME NOT STARTING WITH 'RDB$'
+                """, row =>
+            {
+                prerequisites.Add(new(SchemaObject.Domain, ReadName(row, 0)!));
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+            await ReadAsync("""
+                SELECT RDB$FUNCTION_NAME FROM RDB$FUNCTIONS
+                WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 AND RDB$MODULE_NAME IS NULL
+                """, row =>
+            {
+                prerequisites.Add(new(SchemaObject.Function, ReadName(row, 0)!));
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
             var snapshotRelations = relations.Values.OrderBy(item => item.Name, StringComparer.Ordinal)
                 .Select(item => requiredProcedures.TryGetValue(item.Name, out var procedures)
                     ? item with { RequiredProcedures = procedures }
@@ -169,8 +217,12 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 .ToArray();
             return new DatabaseSchemaSnapshot(snapshotRelations)
             {
-                OtherObjects = otherObjects,
-                SupportsColumnNullabilityDdl = hasIdentity
+                OtherObjects = otherObjects.Select(item => otherDependencies.TryGetValue((item.Kind, item.Name), out var dependencies)
+                    ? item with { Dependencies = item.Dependencies.Concat(dependencies).Distinct().ToArray() }
+                    : item).ToArray(),
+                SupportsColumnNullabilityDdl = hasIdentity,
+                SupportsSequenceOptionsDdl = catalogFields.Contains(("RDB$GENERATORS", "RDB$GENERATOR_INCREMENT")),
+                ExternalPrerequisites = prerequisites
             };
 
             async Task ReadAsync(string sql, Func<DbDataReader, Task> readRow)

@@ -611,10 +611,14 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="SchemaApplying" xml:space="preserve"><value>Aplicando a migração em {0}…</value></data>
   <data name="SchemaApplyFailed" xml:space="preserve"><value>Falha ao aplicar a migração. {0}</value></data>
   <data name="SchemaApplyFailedAtLine" xml:space="preserve"><value>Falha na migração na linha {0}. {1}</value></data>
-  <data name="SchemaApplyChecked" xml:space="preserve"><value>Migração aplicada. {0}</value></data>
-  <data name="SchemaApplyCheckFailed" xml:space="preserve"><value>Migração confirmada. A nova comparação falhou. {0}</value></data>
+  <data name="SchemaApplyChecked" xml:space="preserve"><value>Aplicados {0} comandos SQL. Restam {1} diferenças.</value></data>
+  <data name="SchemaApplyCheckFailed" xml:space="preserve"><value>Comandos SQL aplicados {0}. A nova comparação falhou. {1}</value></data>
+
+  <data name="SchemaObjectDomain" xml:space="preserve"><value>Domínio</value></data>
+  <data name="SchemaObjectFunction" xml:space="preserve"><value>Função</value></data>
   <data name="SchemaFlatView" xml:space="preserve"><value>Mostrar lista simples</value></data>
   <data name="SchemaGroupCount" xml:space="preserve"><value>{0} ({1})</value></data>
   <data name="SchemaDependencyPending" xml:space="preserve"><value>Dependência pendente</value></data>
-  <data name="SchemaDependencyDetails" xml:space="preserve"><value>Resolva estas dependências no destino antes de migrar esta view. {0}</value></data>
+  <data name="SchemaDependencyDetails" xml:space="preserve"><value>Revise estes pré-requisitos antes de migrar este objeto. {0}</value></data>
+  <data name="SchemaIncompatibleProcedureCall" xml:space="preserve"><value>A procedure {0} não aceita {1} argumentos</value></data>
 </root>
