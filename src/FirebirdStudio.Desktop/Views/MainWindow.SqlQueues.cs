@@ -85,6 +85,8 @@ public sealed partial class MainWindow
         output.Results.StopPagingRequested += async (_, _) => await CloseSqlResultPagesAsync(editor, keepHistory: true);
         output.Results.CopyRowRequested += async row =>
             await CopyToClipboardAsync(row, T("CopyingResultRow"), T("ResultRowCopied"));
+        output.Results.CopyExecutionPlanRequested += async plan =>
+            await CopyToClipboardAsync(plan, T("ExecutionPlan"), T("ExecutionPlanCopied"));
         return editor.Output = output;
     }
 
