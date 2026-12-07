@@ -756,6 +756,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                     var sortValues = new List<IReadOnlyList<IComparable?>>();
                     var hasMoreRows = false;
                     var rowsAffected = -1;
+                    string? executionPlan = null;
                     var resultCharacters = 0;
                     const int maximumResultCharacters = 2_000_000;
                     await using (var command = CreateCommand(sql, transaction))
@@ -771,6 +772,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
 
                         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
                     {
+                        executionPlan = await FirebirdDbConnectionFactory.ReadCommandPlanAsync(command, cancellationToken)
+                            .ConfigureAwait(false);
                         columns.Capacity = Math.Max(reader.FieldCount, 0);
                         for (var index = 0; index < reader.FieldCount; index++)
                             columns.Add(reader.GetName(index));
@@ -834,7 +837,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
 
                                 var page = new SqlExecutionResult(columns, rows, -1, true, stopwatch.Elapsed)
                                 {
-                                    SortValues = sortValues
+                                    SortValues = sortValues,
+                                    ExecutionPlan = executionPlan
                                 };
                                 if (!await continueAfterPage(page, cancellationToken).ConfigureAwait(false))
                                     break;
@@ -856,7 +860,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 stopwatch.Stop();
                 return new SqlExecutionResult(columns, rows, rowsAffected, hasMoreRows, stopwatch.Elapsed)
                 {
-                    SortValues = sortValues
+                    SortValues = sortValues,
+                    ExecutionPlan = executionPlan
                 };
             }
             catch (Exception executionException) when (ownedTransaction is not null)
