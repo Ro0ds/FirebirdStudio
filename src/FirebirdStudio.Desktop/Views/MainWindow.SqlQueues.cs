@@ -16,6 +16,7 @@ public sealed partial class MainWindow
     {
         public TabItem Tab { get; } = tab;
         public AvaloniaEdit.TextEditor Editor { get; } = editor;
+        public Guid HistoryId { get; set; } = Guid.NewGuid();
         public SqlEditorOutput? Output { get; set; }
         public SqlResultPages? Pages { get; set; }
         public SqlResultPageHistory? PageHistory { get; set; }
@@ -100,6 +101,7 @@ public sealed partial class MainWindow
         }
 
         _displayedSqlEditor = editor;
+        RefreshQueryHistory();
         var output = GetSqlOutput(editor);
         // Keep realized grids attached when moving between SQL editors.
         if (!_sqlResultsHost.Children.Contains(output.Results))

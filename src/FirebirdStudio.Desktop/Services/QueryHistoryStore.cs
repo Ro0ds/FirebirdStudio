@@ -11,6 +11,9 @@ internal sealed record QueryHistoryEntry(
     bool Succeeded,
     string Outcome)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? EditorId { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Cancelled { get; init; }
 
