@@ -171,7 +171,7 @@
   <data name="FilterSearchType" xml:space="preserve"><value>Filter search results by type</value></data>
   <data name="FirebirdDatabaseFiles" xml:space="preserve"><value>Firebird database files (.fdb, .gdb)</value></data>
   <data name="FirebirdProvider" xml:space="preserve"><value>Firebird provider</value></data>
-  <data name="FirstObjectsLoaded" xml:space="preserve"><value>Loaded up to the first {0} objects per category for '{1}'. Scroll within an expanded category to load additional batches automatically.</value></data>
+  <data name="MetadataObjectsLoaded" xml:space="preserve"><value>Loaded the database objects for '{0}'.</value></data>
   <data name="FirstRow" xml:space="preserve"><value>First row</value></data>
   <data name="FormatSql" xml:space="preserve"><value>Format SQL</value></data>
   <data name="FormatSqlShortcut" xml:space="preserve"><value>Format SQL (Ctrl+Shift+F)</value></data>
@@ -187,7 +187,7 @@
   <data name="Indexes" xml:space="preserve"><value>Indexes</value></data>
   <data name="Information" xml:space="preserve"><value>Information</value></data>
   <data name="InitialMetadataFailed" xml:space="preserve"><value>Initial metadata loading failed for: {0}.</value></data>
-  <data name="InitialMetadataLoaded" xml:space="preserve"><value>Initial metadata loading completed for {0} categories. Additional objects load automatically in batches of {1}.</value></data>
+  <data name="MetadataCategoriesLoaded" xml:space="preserve"><value>Loaded all objects in {0} categories.</value></data>
   <data name="InstallRestart" xml:space="preserve"><value>Install and restart</value></data>
   <data name="InterfaceLanguage" xml:space="preserve"><value>Interface language</value></data>
   <data name="InvalidDatabaseExtension" xml:space="preserve"><value>Please select a Firebird database file with a .GDB or .FDB extension.</value></data>
@@ -206,7 +206,7 @@
   <data name="LoadingCompletionDomains" xml:space="preserve"><value>Loading database domains for type completion...</value></data>
   <data name="LoadingCompletionMetadata" xml:space="preserve"><value>Loading SQL completion metadata...</value></data>
   <data name="LoadingConnections" xml:space="preserve"><value>Loading saved connection profiles…</value></data>
-  <data name="LoadingFirstMetadata" xml:space="preserve"><value>Loading the first 200 objects from each category in the background. The window remains responsive; database requests may wait briefly while metadata is read.</value></data>
+  <data name="LoadingFirstMetadata" xml:space="preserve"><value>Loading database objects in the background.</value></data>
   <data name="LoadingHistory" xml:space="preserve"><value>Loading query history</value></data>
   <data name="LoadingMetadataDetails" xml:space="preserve"><value>Loading metadata details for '{0}' object '{1}'</value></data>
   <data name="LoadingMoreObjects" xml:space="preserve"><value>Loading the next {0} {1} objects; this may take some time...</value></data>
@@ -265,7 +265,6 @@
   <data name="ObjectTree" xml:space="preserve"><value>Database object tree</value></data>
   <data name="ObjectsAndColumns" xml:space="preserve"><value>database objects and columns</value></data>
   <data name="ObjectsLoadFailed" xml:space="preserve"><value>Could not load objects. Use Refresh to retry.</value></data>
-  <data name="ObjectsLoadInBatches" xml:space="preserve"><value>Objects load in batches of {0}</value></data>
   <data name="ObjectsMatchingTerm" xml:space="preserve"><value>Found {0:N0} {1} matching '{2}'.</value></data>
   <data name="ObjectsSearchFailed" xml:space="preserve"><value>Could not search objects. Use Refresh to retry.</value></data>
   <data name="Offline" xml:space="preserve"><value>Offline</value></data>
@@ -309,7 +308,7 @@
   <data name="PasswordSaved" xml:space="preserve"><value>Connected. Password saved in the operating system credential store.</value></data>
   <data name="Performance" xml:space="preserve"><value>Performance</value></data>
   <data name="PerformanceInitialMetadata" xml:space="preserve"><value>Initial catalog load · {0:N0} categories · {1:N0} ms for totals</value></data>
-  <data name="PerformanceMetadataPage" xml:space="preserve"><value>Catalog page · {0} · offset {1:N0} · {2:N0} objects</value></data>
+  <data name="PerformanceMetadataCategory" xml:space="preserve"><value>Catalog category · {0} · {1:N0} objects</value></data>
   <data name="PerformanceMetadataSearch" xml:space="preserve"><value>Catalog search · {0} · {1:N0} matches</value></data>
   <data name="PerformanceSample" xml:space="preserve"><value>{0}&#10;Total {1:N0} ms · Data wait {2:N0} ms · UI and other work {3:N0} ms&#10;Resident memory {4:N1} → {5:N1} MiB · sampled peak {6:N1} MiB&#10;Estimated peak dispatcher delay {7:N0} ms</value></data>
   <data name="PerformanceSqlResults" xml:space="preserve"><value>SQL results · {0:N0} rows × {1:N0} columns</value></data>

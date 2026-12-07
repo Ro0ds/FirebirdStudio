@@ -168,7 +168,7 @@
   <data name="FilterSearchType" xml:space="preserve"><value>Filtrar resultados por tipo</value></data>
   <data name="FirebirdDatabaseFiles" xml:space="preserve"><value>Arquivos de banco Firebird (.fdb, .gdb)</value></data>
   <data name="FirebirdProvider" xml:space="preserve"><value>Provedor do Firebird</value></data>
-  <data name="FirstObjectsLoaded" xml:space="preserve"><value>Até {0} objetos foram carregados por categoria de '{1}'. Role uma categoria expandida para carregar mais lotes automaticamente.</value></data>
+  <data name="MetadataObjectsLoaded" xml:space="preserve"><value>Objetos do banco '{0}' carregados.</value></data>
   <data name="FirstRow" xml:space="preserve"><value>Primeira linha</value></data>
   <data name="FormatSql" xml:space="preserve"><value>Formatar SQL</value></data>
   <data name="FormatSqlShortcut" xml:space="preserve"><value>Formatar SQL (Ctrl+Shift+F)</value></data>
@@ -184,7 +184,7 @@
   <data name="Indexes" xml:space="preserve"><value>Índices</value></data>
   <data name="Information" xml:space="preserve"><value>Informação</value></data>
   <data name="InitialMetadataFailed" xml:space="preserve"><value>Falha no carregamento inicial de metadados de: {0}.</value></data>
-  <data name="InitialMetadataLoaded" xml:space="preserve"><value>Carga inicial concluída para {0} categorias. Os demais objetos são carregados em lotes de {1}.</value></data>
+  <data name="MetadataCategoriesLoaded" xml:space="preserve"><value>Todos os objetos de {0} categorias foram carregados.</value></data>
   <data name="InstallRestart" xml:space="preserve"><value>Instalar e reiniciar</value></data>
   <data name="InterfaceLanguage" xml:space="preserve"><value>Idioma da interface</value></data>
   <data name="InvalidDatabaseExtension" xml:space="preserve"><value>Selecione um arquivo de banco Firebird com extensão .GDB ou .FDB.</value></data>
@@ -203,7 +203,7 @@
   <data name="LoadingCompletionDomains" xml:space="preserve"><value>Carregando domínios para completar tipos…</value></data>
   <data name="LoadingCompletionMetadata" xml:space="preserve"><value>Carregando metadados para completar SQL…</value></data>
   <data name="LoadingConnections" xml:space="preserve"><value>Carregando conexões salvas…</value></data>
-  <data name="LoadingFirstMetadata" xml:space="preserve"><value>Carregando os primeiros 200 objetos de cada categoria em segundo plano. A janela continua responsiva e as consultas podem aguardar brevemente a leitura dos metadados.</value></data>
+  <data name="LoadingFirstMetadata" xml:space="preserve"><value>Carregando objetos do banco em segundo plano.</value></data>
   <data name="LoadingHistory" xml:space="preserve"><value>Carregamento do histórico de consultas</value></data>
   <data name="LoadingMetadataDetails" xml:space="preserve"><value>Carregamento dos detalhes de '{1}' ({0})</value></data>
   <data name="LoadingMoreObjects" xml:space="preserve"><value>Carregando os próximos {0} objetos de {1}…</value></data>
@@ -262,7 +262,6 @@
   <data name="ObjectTree" xml:space="preserve"><value>Árvore de objetos do banco</value></data>
   <data name="ObjectsAndColumns" xml:space="preserve"><value>objetos e colunas do banco</value></data>
   <data name="ObjectsLoadFailed" xml:space="preserve"><value>Falha ao carregar objetos. Use Atualizar para tentar novamente.</value></data>
-  <data name="ObjectsLoadInBatches" xml:space="preserve"><value>Objetos carregados em lotes de {0}</value></data>
   <data name="ObjectsMatchingTerm" xml:space="preserve"><value>Resultados para '{2}' na busca por {1}: {0:N0}.</value></data>
   <data name="ObjectsSearchFailed" xml:space="preserve"><value>Falha na busca de objetos. Use Atualizar para tentar novamente.</value></data>
   <data name="Offline" xml:space="preserve"><value>Desconectado</value></data>
@@ -307,7 +306,7 @@
   <data name="PasswordSaved" xml:space="preserve"><value>Conectado. Senha salva no cofre de credenciais do sistema.</value></data>
   <data name="Performance" xml:space="preserve"><value>Desempenho</value></data>
   <data name="PerformanceInitialMetadata" xml:space="preserve"><value>Carga inicial do catálogo · {0:N0} categorias · {1:N0} ms nas contagens</value></data>
-  <data name="PerformanceMetadataPage" xml:space="preserve"><value>Página do catálogo · {0} · deslocamento {1:N0} · {2:N0} objetos</value></data>
+  <data name="PerformanceMetadataCategory" xml:space="preserve"><value>Categoria do catálogo · {0} · {1:N0} objetos</value></data>
   <data name="PerformanceMetadataSearch" xml:space="preserve"><value>Busca no catálogo · {0} · {1:N0} resultados</value></data>
   <data name="PerformanceSample" xml:space="preserve"><value>{0}&#10;Total {1:N0} ms · Espera pelos dados {2:N0} ms · Interface e outras etapas {3:N0} ms&#10;Memória residente {4:N1} → {5:N1} MiB · pico amostrado {6:N1} MiB&#10;Maior atraso estimado da interface {7:N0} ms</value></data>
   <data name="PerformanceSqlResults" xml:space="preserve"><value>Resultados SQL · {0:N0} linhas × {1:N0} colunas</value></data>

@@ -3,6 +3,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using AvaloniaEdit.Document;
 using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Desktop.Sql;
@@ -15,10 +16,12 @@ internal sealed partial class SchemaComparisonWindow : Window
     private sealed record DifferenceGroup(string Title, IReadOnlyList<object> Items);
 
     private readonly IFirebirdSessionManager _sessions;
+    private readonly FirebirdSqlSyntaxColorizer _migrationColorizer;
     private readonly HashSet<Guid> _appliedTargets = [];
     private CancellationTokenSource? _comparison;
     private bool _applying;
     private IReadOnlyList<SchemaDifference> _differences = [];
+    private string _migrationText = string.Empty;
 
     internal IReadOnlySet<Guid> AppliedTargets => _appliedTargets;
 
@@ -64,9 +67,11 @@ internal sealed partial class SchemaComparisonWindow : Window
                 Children = { name, new TextBlock { Text = status, Classes = { "secondary" }, TextWrapping = TextWrapping.Wrap } }
             };
         }));
-        foreach (var editor in new[] { SourceDefinition, TargetDefinition, MigrationSql })
+        foreach (var editor in new[] { SourceDefinition, TargetDefinition })
             editor.TextArea.TextView.LineTransformers.Insert(
                 0, new FirebirdSqlSyntaxColorizer(() => ActualThemeVariant == ThemeVariant.Dark));
+        _migrationColorizer = new FirebirdSqlSyntaxColorizer(() => ActualThemeVariant == ThemeVariant.Dark);
+        MigrationSql.TextArea.TextView.LineTransformers.Insert(0, _migrationColorizer);
 
         SourceBox.SelectionChanged += (_, _) => ResetResult();
         TargetBox.SelectionChanged += (_, _) => ResetResult();
@@ -80,7 +85,7 @@ internal sealed partial class SchemaComparisonWindow : Window
             ShowSelectedDifference();
         };
         CompareButton.Click += async (_, _) => await CompareAsync();
-        CopyButton.Click += (_, _) => copy(MigrationSql.Text);
+        CopyButton.Click += (_, _) => copy(_migrationText);
         ApplyButton.Click += async (_, _) => await ApplyAsync();
         CloseButton.Click += (_, _) => Close();
         Closing += (_, args) => args.Cancel = _applying;
@@ -132,12 +137,20 @@ internal sealed partial class SchemaComparisonWindow : Window
         DifferenceList.ItemsSource = null;
         DifferenceTree.SelectedItem = null;
         DifferenceTree.ItemsSource = null;
-        MigrationSql.Text = string.Empty;
+        _migrationText = string.Empty;
+        SetMigrationDocument(new TextDocument(), null);
         MigrationStatus.Text = T("SchemaReviewSql");
         CopyButton.IsEnabled = false;
         ApplyButton.IsEnabled = false;
         CompareButton.IsEnabled = HasPair;
         ResultStatus.Text = T(HasPair ? "SchemaReady" : "SchemaSelectPair");
+    }
+
+    private void SetMigrationDocument(TextDocument document, FirebirdSqlSyntaxColorizer.Highlighting? highlighting)
+    {
+        document.SetOwnerThread(Thread.CurrentThread);
+        _migrationColorizer.UsePreparedHighlighting(document, highlighting);
+        MigrationSql.Document = document;
     }
 
     private async Task CompareAsync(int? appliedCommands = null)
@@ -155,12 +168,18 @@ internal sealed partial class SchemaComparisonWindow : Window
         ResultStatus.Text = T("SchemaReading");
         try
         {
-            var result = await Task.Run(async () =>
+            var (result, document, highlighting) = await Task.Run(async () =>
             {
                 var snapshots = await Task.WhenAll(_sessions.GetSchemaSnapshotAsync(source, token),
                     _sessions.GetSchemaSnapshotAsync(target, token)).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                return FirebirdSchemaComparison.Compare(snapshots[0], snapshots[1]);
+                var comparison = FirebirdSchemaComparison.Compare(snapshots[0], snapshots[1]);
+                token.ThrowIfCancellationRequested();
+                var prepared = FirebirdSqlSyntaxColorizer.Prepare(comparison.MigrationSql, token);
+                token.ThrowIfCancellationRequested();
+                var preview = new TextDocument(comparison.MigrationSql);
+                preview.SetOwnerThread(null);
+                return (comparison, preview, prepared);
             }, token);
             if (token.IsCancellationRequested)
                 return;
@@ -175,7 +194,8 @@ internal sealed partial class SchemaComparisonWindow : Window
                 ComparisonTabs.SelectedIndex = 0;
             }
             ShowDifferences();
-            MigrationSql.Text = result.MigrationSql;
+            _migrationText = result.MigrationSql;
+            SetMigrationDocument(document, highlighting);
             MigrationStatus.Text = T("SchemaMigrationCounts", withSql, manual);
             CopyButton.IsEnabled = result.MigrationSql.Length > 0;
             ApplyButton.IsEnabled = CopyButton.IsEnabled;
@@ -262,7 +282,7 @@ internal sealed partial class SchemaComparisonWindow : Window
             TargetBox.SelectedItem is not ConnectionSessionInfo target)
             return;
 
-        var sql = MigrationSql.Text;
+        var sql = _migrationText;
         _applying = true;
         ApplyButton.IsEnabled = CloseButton.IsEnabled = CompareButton.IsEnabled = SourceBox.IsEnabled = TargetBox.IsEnabled = false;
         var confirmed = false;

@@ -197,6 +197,17 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataCategoryAsync(
+        Guid profileId, string category, CancellationToken cancellationToken = default)
+    {
+        if (profileId == Guid.Empty)
+            throw new ArgumentException("A valid connection profile identifier is required.", nameof(profileId));
+        if (string.IsNullOrWhiteSpace(category))
+            throw new ArgumentException("A metadata category is required.", nameof(category));
+        return BrowseAsync(profileId, "Connect to this database before loading its metadata.",
+            connection => connection.ReadMetadataCategoryAsync(category, cancellationToken), cancellationToken);
+    }
+
     public async Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataPageAsync(
         Guid profileId,
         string category,

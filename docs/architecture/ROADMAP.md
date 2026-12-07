@@ -45,7 +45,7 @@ No phase is complete merely because its UI exists. Each phase requires acceptanc
 - [x] Expand procedures to show ordered input/output parameters and procedure source.
 - [x] Persist top-level metadata category ordering; moving a category keeps its children attached.
 - [x] Persist light/dark theme selection.
-- [x] Page domain metadata in batches of 200; request more objects on demand instead of rendering the full catalog at once.
+- [x] Load complete metadata categories in the background and virtualize the object tree during browsing.
 - [x] Show catalog source for CHECK constraints and expression indexes.
 - [x] Show trigger properties and source, and the base relations referenced by views.
 - [x] Browse and search stored functions, legacy external UDFs, and a version-aware reference list of built-in Firebird functions.

@@ -8,6 +8,7 @@ internal interface IFirebirdProviderConnection : IAsyncDisposable
     Task<DatabaseSchemaSnapshot> ReadSchemaSnapshotAsync(CancellationToken cancellationToken);
     Task OpenAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataCategoryAsync(string category, CancellationToken cancellationToken);
     Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataPageAsync(
         string category, int offset, int pageSize, CancellationToken cancellationToken);
     Task<IReadOnlyList<DatabaseMetadataObject>> SearchMetadataAsync(

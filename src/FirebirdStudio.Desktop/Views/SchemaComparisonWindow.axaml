@@ -33,7 +33,18 @@
             <CheckBox x:Name="FlatView" Content="{loc:StudioText SchemaFlatView}" />
             <CheckBox x:Name="PendingOnly" Content="{loc:StudioText SchemaPendingOnly}" IsVisible="False" />
           </StackPanel>
-          <TreeView Grid.Row="1" x:Name="DifferenceTree" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+          <TreeView Grid.Row="1" x:Name="DifferenceTree" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <TreeView.ItemsPanel>
+              <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </TreeView.ItemsPanel>
+            <TreeView.Styles>
+              <Style Selector="TreeViewItem">
+                <Setter Property="ItemsPanel">
+                  <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </Setter>
+              </Style>
+            </TreeView.Styles>
+          </TreeView>
           <ListBox Grid.Row="1" x:Name="DifferenceList" IsVisible="False" />
         </Grid>
       </Border>

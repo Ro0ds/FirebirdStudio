@@ -272,6 +272,7 @@ public sealed class FirebirdSessionManagerTests
 
         Assert.Equal(objectCount, actual.Count);
         Assert.Equal(expected.Select(item => item.Name), actual.Select(item => item.Name));
+        Assert.Equal(expected, await manager.GetMetadataCategoryAsync(profile.Id, "Domains"));
     }
 
     [Fact]
@@ -492,6 +493,14 @@ public sealed class FirebirdSessionManagerTests
             IReadOnlyList<DatabaseMetadataObject> page = owner.Metadata
                 .Where(item => item.Kind == category).Skip(offset).Take(pageSize).ToArray();
             return Task.FromResult(page);
+        }
+
+        public Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataCategoryAsync(
+            string category, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<DatabaseMetadataObject> objects = owner.Metadata.Where(item => item.Kind == category).ToArray();
+            return Task.FromResult(objects);
         }
 
         public Task<IReadOnlyList<DatabaseMetadataObject>> SearchMetadataAsync(

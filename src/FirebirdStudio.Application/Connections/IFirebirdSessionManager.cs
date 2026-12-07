@@ -58,6 +58,9 @@ public interface IFirebirdSessionManager
         Guid profileId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataCategoryAsync(
+        Guid profileId, string category, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataPageAsync(
         Guid profileId,
         string category,

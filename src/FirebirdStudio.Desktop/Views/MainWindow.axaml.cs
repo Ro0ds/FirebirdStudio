@@ -46,7 +46,7 @@ public sealed partial class MainWindow : Window
     private readonly HashSet<Guid> _pendingConnectionChanges = [];
     private readonly BatchObservableCollection<DatabaseMetadataObject> _metadataObjects = [];
     private CancellationTokenSource? _metadataLoadingCancellation;
-    private readonly Dictionary<string, CancellationTokenSource> _metadataPageCancellations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CancellationTokenSource> _metadataCategoryCancellations = new(StringComparer.OrdinalIgnoreCase);
     private int _metadataLoadGeneration;
     private readonly ObservableCollection<QueryHistoryEntry> _queryHistory = [];
     private bool _sqlQueueClosed;
@@ -59,13 +59,10 @@ public sealed partial class MainWindow : Window
     private readonly MenuItem _connectionContextDeleteItem;
     private bool _isRestoringEditors;
     private readonly HashSet<string> _loadingMetadataCategories = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, int> _metadataNextOffsets = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _metadataCategoriesWithMore = new(StringComparer.OrdinalIgnoreCase);
-    private ScrollViewer? _metadataTreeScrollViewer;
+    private readonly HashSet<string> _loadedMetadataCategories = new(StringComparer.OrdinalIgnoreCase);
     private bool _isMetadataSearchActive;
     private bool _isMetadataRefreshRunning;
     private CancellationTokenSource? _metadataSearchCancellation;
-    private const int MetadataPageSize = 200;
     private const int TableDataPageSize = 200;
     private readonly Dictionary<Guid, IReadOnlyList<DatabaseMetadataObject>> _completionMetadataCache = [];
     private readonly Dictionary<Guid, IReadOnlyList<DatabaseMetadataObject>> _completionDomainCache = [];
@@ -325,8 +322,6 @@ public sealed partial class MainWindow : Window
         };
         _metadataTree.SelectionChanged += OnMetadataSelectionChanged;
         _metadataTree.DoubleTapped += OnMetadataDoubleTapped;
-        _metadataTree.AttachedToVisualTree += (_, _) =>
-            Dispatcher.UIThread.Post(AttachMetadataTreeScrollViewer);
         this.FindControl<MenuItem>("AddConnectionMenuItem")!.Click += OnAddConnectionClick;
         this.FindControl<MenuItem>("CompareSchemasMenuItem")!.Click += async (_, _) =>
         {
@@ -1337,18 +1332,15 @@ public sealed partial class MainWindow : Window
                 return;
 
             _metadataObjects.Clear();
-            _metadataNextOffsets.Clear();
-            _metadataCategoriesWithMore.Clear();
+            _loadedMetadataCategories.Clear();
             _loadingMetadataCategories.Clear();
             var orderedCategories = categories.OrderBy(item => GetCategoryOrderIndex(item.Name))
                 .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
             foreach (var category in orderedCategories)
             {
-                // Create the observable child collection up front. Paging then appends in place,
-                // keeping the category node and its current selection stable.
+                // Keep category nodes stable while their complete child collections are loaded.
                 _metadataObjects.Add(category with
                 {
-                    Details = T("ObjectsLoadInBatches", MetadataPageSize),
                     Children = new BatchObservableCollection<DatabaseMetadataObject>()
                 });
             }
@@ -1364,27 +1356,26 @@ public sealed partial class MainWindow : Window
                     return;
                 var categoryName = orderedCategories[index].Name;
                 _statusText.Text = T("LoadingCategoryInBackground", MetadataCategoryName(categoryName), index + 1, orderedCategories.Length);
-                await LoadMetadataPageAsync(categoryName, 0, updateStatus: false,
+                await LoadMetadataCategoryAsync(categoryName, updateStatus: false,
                     cancellationToken: metadataCancellation.Token, loadGeneration: loadGeneration,
                     initialMeasurement: measurement);
                 if (loadGeneration != _metadataLoadGeneration)
                     return;
-                if (!_metadataNextOffsets.ContainsKey(categoryName))
+                if (!_loadedMetadataCategories.Contains(categoryName))
                     failedCategories.Add(MetadataCategoryName(categoryName));
             }
 
             _statusText.Text = failedCategories.Count == 0
-                ? T("FirstObjectsLoaded", MetadataPageSize, profile.Name)
+                ? T("MetadataObjectsLoaded", profile.Name)
                 : T("MetadataLoadPartial", string.Join(", ", failedCategories));
             _metadataEmptyText.Text = T("NoObjects");
             AddMessage(failedCategories.Count == 0 ? "Success" : "Warning", T("DatabaseMetadata"),
                 failedCategories.Count == 0
-                    ? T("InitialMetadataLoaded", orderedCategories.Length, MetadataPageSize)
+                    ? T("MetadataCategoriesLoaded", orderedCategories.Length)
                     : T("InitialMetadataFailed", string.Join(", ", failedCategories)));
             if (measurement is not null && countElapsed is { } countTime && failedCategories.Count == 0)
                 await ReportPerformanceAsync(measurement,
                     T("PerformanceInitialMetadata", orderedCategories.Length, countTime.TotalMilliseconds));
-            Dispatcher.UIThread.Post(TryLoadMoreMetadataWhenVisible);
         }
         catch (OperationCanceledException) when (
             metadataCancellation.IsCancellationRequested || loadGeneration != _metadataLoadGeneration)
@@ -1408,7 +1399,6 @@ public sealed partial class MainWindow : Window
             {
                 _isMetadataRefreshRunning = false;
                 UpdateActionAvailability();
-                Dispatcher.UIThread.Post(TryLoadMoreMetadataWhenVisible);
             }
         }
     }
@@ -1424,15 +1414,15 @@ public sealed partial class MainWindow : Window
             cancellation.Dispose();
         }
 
-        foreach (var pageCancellation in _metadataPageCancellations.Values)
+        foreach (var categoryCancellation in _metadataCategoryCancellations.Values)
         {
-            pageCancellation.Cancel();
-            pageCancellation.Dispose();
+            categoryCancellation.Cancel();
+            categoryCancellation.Dispose();
         }
-        _metadataPageCancellations.Clear();
+        _metadataCategoryCancellations.Clear();
 
         _loadingMetadataCategories.Clear();
-        _metadataCategoriesWithMore.Clear();
+        _loadedMetadataCategories.Clear();
         _isMetadataRefreshRunning = false;
     }
 
@@ -1547,9 +1537,9 @@ public sealed partial class MainWindow : Window
         UpdateMetadataReorderAvailability();
         if (!_isMetadataRefreshRunning &&
             _metadataTree.SelectedItem is DatabaseMetadataObject { Kind: "Category" } category &&
-            !_metadataNextOffsets.ContainsKey(category.Name) && !_loadingMetadataCategories.Contains(category.Name))
+            !_loadedMetadataCategories.Contains(category.Name) && !_loadingMetadataCategories.Contains(category.Name))
         {
-            await LoadMetadataPageAsync(category.Name, 0);
+            await LoadMetadataCategoryAsync(category.Name);
             return;
         }
 
@@ -1698,9 +1688,8 @@ public sealed partial class MainWindow : Window
         if (index >= 0) children[index] = updated;
     }
 
-    private async Task LoadMetadataPageAsync(
+    private async Task LoadMetadataCategoryAsync(
         string categoryName,
-        int offset,
         bool updateStatus = true,
         CancellationToken cancellationToken = default,
         int? loadGeneration = null,
@@ -1713,38 +1702,33 @@ public sealed partial class MainWindow : Window
             string.IsNullOrWhiteSpace(categoryName) || !_loadingMetadataCategories.Add(categoryName))
             return;
 
-        var pageCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _metadataPageCancellations[categoryName] = pageCancellation;
-        var pageToken = pageCancellation.Token;
+        using var categoryCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _metadataCategoryCancellations[categoryName] = categoryCancellation;
+        var categoryToken = categoryCancellation.Token;
 
         var categoryIndex = _metadataObjects.ToList().FindIndex(item =>
             item.Kind == "Category" && string.Equals(item.Name, categoryName, StringComparison.OrdinalIgnoreCase));
         if (categoryIndex < 0)
         {
             _loadingMetadataCategories.Remove(categoryName);
-            _metadataPageCancellations.Remove(categoryName);
-            pageCancellation.Dispose();
+            _metadataCategoryCancellations.Remove(categoryName);
             return;
         }
 
-        using var pageMeasurement = updateStatus ? PerformanceMeasurement.Start() : null;
-        var measurement = initialMeasurement ?? pageMeasurement;
+        using var categoryMeasurement = updateStatus ? PerformanceMeasurement.Start() : null;
+        var measurement = initialMeasurement ?? categoryMeasurement;
         if (updateStatus)
-            _statusText.Text = offset == 0
-                ? T("LoadingCategory", categoryName)
-                : T("LoadingMoreObjects", MetadataPageSize, categoryName.ToLowerInvariant());
+            _statusText.Text = T("LoadingCategory", MetadataCategoryName(categoryName));
         try
         {
             // Some Firebird provider operations can still perform synchronous work internally.
-            // Keep the entire catalog fetch off the UI thread so large catalogs never freeze
-            // the window while each 200-object page is being read.
+            // Read the complete category off the UI thread.
             measurement?.StartDataRead();
-            var page = await Task.Run(
-                () => _sessionManager.GetMetadataPageAsync(
-                    profile.Id, categoryName, offset, MetadataPageSize, pageToken),
-                pageToken);
+            var objects = await Task.Run(
+                () => _sessionManager.GetMetadataCategoryAsync(profile.Id, categoryName, categoryToken),
+                categoryToken);
             measurement?.FinishDataRead();
-            pageToken.ThrowIfCancellationRequested();
+            categoryToken.ThrowIfCancellationRequested();
             if (generation != _metadataLoadGeneration ||
                 SelectedConnection is not { } currentProfile || currentProfile.Id != profile.Id)
                 return;
@@ -1756,62 +1740,30 @@ public sealed partial class MainWindow : Window
             var category = _metadataObjects[categoryIndex];
             if (category.Children is not BatchObservableCollection<DatabaseMetadataObject> children)
             {
-                // Categories are initialized with observable children before paging begins.
+                // Categories are initialized with observable children before loading begins.
                 // Keep a defensive fallback for metadata providers that omit child collections.
                 children = new BatchObservableCollection<DatabaseMetadataObject>();
                 category = category with { Children = children };
                 _metadataObjects[categoryIndex] = category;
             }
-            else if (offset == 0)
+            else
             {
                 children.Clear();
             }
 
-            var pageItems = page.Where(item => item.Kind != "__LoadMore").ToArray();
-            // Append in small ranges instead of raising one collection-change event per row.
-            // Each range produces one UI notification, substantially reducing TreeView layout,
-            // binding and container work while still yielding regularly to input/rendering.
-            const int uiBatchSize = 50;
-            for (var itemIndex = 0; itemIndex < pageItems.Length; itemIndex += uiBatchSize)
-            {
-                var batch = pageItems.Skip(itemIndex).Take(uiBatchSize).ToArray();
-                pageToken.ThrowIfCancellationRequested();
-                if (generation != _metadataLoadGeneration)
-                    return;
-                children.AddRange(batch);
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                pageToken.ThrowIfCancellationRequested();
-                if (generation != _metadataLoadGeneration ||
-                    SelectedConnection is not { } activeProfile || activeProfile.Id != profile.Id)
-                    return;
-            }
-
-            var displayed = pageItems.Length;
-            var hasMore = page.Any(item => item.Kind == "__LoadMore");
-            var nextOffset = offset + displayed;
-            _metadataNextOffsets[categoryName] = nextOffset;
-            if (hasMore && displayed > 0)
-                _metadataCategoriesWithMore.Add(categoryName);
-            else
-            {
-                _metadataCategoriesWithMore.Remove(categoryName);
-            }
+            children.AddRange(objects);
+            _loadedMetadataCategories.Add(categoryName);
 
             if (updateStatus)
-                _statusText.Text = hasMore
-                    ? T("MoreObjectsLoaded", displayed, categoryName.ToLowerInvariant())
-                    : T("AllObjectsLoaded", nextOffset, categoryName.ToLowerInvariant());
-            if (pageMeasurement is not null)
-                await ReportPerformanceAsync(pageMeasurement,
-                    T("PerformanceMetadataPage", MetadataCategoryName(categoryName), offset, displayed));
-
-            // If the current page fits in the visible tree area, continue filling it automatically.
-            Dispatcher.UIThread.Post(TryLoadMoreMetadataWhenVisible);
+                _statusText.Text = T("AllObjectsLoaded", objects.Count, MetadataCategoryName(categoryName));
+            if (categoryMeasurement is not null)
+                await ReportPerformanceAsync(categoryMeasurement,
+                    T("PerformanceMetadataCategory", MetadataCategoryName(categoryName), objects.Count));
         }
         catch (OperationCanceledException) when (
-            pageToken.IsCancellationRequested || generation != _metadataLoadGeneration)
+            categoryToken.IsCancellationRequested || generation != _metadataLoadGeneration)
         {
-            // The connection changed or a newer metadata refresh superseded this page.
+            // The connection changed or a newer metadata refresh superseded this category load.
         }
         catch (Exception exception)
         {
@@ -1820,77 +1772,12 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            if (ReferenceEquals(_metadataPageCancellations.GetValueOrDefault(categoryName), pageCancellation))
-                _metadataPageCancellations.Remove(categoryName);
-            pageCancellation.Dispose();
+            if (ReferenceEquals(_metadataCategoryCancellations.GetValueOrDefault(categoryName), categoryCancellation))
+                _metadataCategoryCancellations.Remove(categoryName);
             if (generation == _metadataLoadGeneration)
             {
                 _loadingMetadataCategories.Remove(categoryName);
                 UpdateMetadataReorderAvailability();
-            }
-        }
-    }
-
-    private void AttachMetadataTreeScrollViewer()
-    {
-        if (_metadataTreeScrollViewer is not null)
-            return;
-
-        _metadataTreeScrollViewer = _metadataTree.GetVisualDescendants()
-            .OfType<ScrollViewer>()
-            .FirstOrDefault();
-        if (_metadataTreeScrollViewer is not null)
-            _metadataTreeScrollViewer.ScrollChanged += (_, _) => TryLoadMoreMetadataWhenVisible();
-    }
-
-    private void TryLoadMoreMetadataWhenVisible()
-    {
-        if (_isMetadataRefreshRunning || _metadataTreeScrollViewer is not { } scrollViewer || _metadataCategoriesWithMore.Count == 0)
-            return;
-
-        var viewportHeight = scrollViewer.Viewport.Height;
-        if (viewportHeight <= 0)
-            return;
-
-        // Virtualized TreeView panels expose only realized containers. Build this lookup
-        // once per scroll event instead of walking the visual tree once per category.
-        var visibleContainers = new Dictionary<DatabaseMetadataObject, TreeViewItem>(
-            ReferenceEqualityComparer.Instance);
-        foreach (var container in _metadataTree.GetVisualDescendants().OfType<TreeViewItem>())
-        {
-            if (container.DataContext is DatabaseMetadataObject item)
-                visibleContainers.TryAdd(item, container);
-        }
-
-        foreach (var categoryName in _metadataCategoriesWithMore.ToArray())
-        {
-            if (_loadingMetadataCategories.Contains(categoryName))
-                continue;
-
-            var category = _metadataObjects.FirstOrDefault(item => item.Kind == "Category" &&
-                string.Equals(item.Name, categoryName, StringComparison.OrdinalIgnoreCase));
-            if (category?.Children is not ObservableCollection<DatabaseMetadataObject> children || children.Count == 0)
-                continue;
-
-            var lastItem = children[^1];
-            if (!visibleContainers.TryGetValue(lastItem, out var lastContainer))
-                continue;
-
-            var itemBounds = lastContainer.GetTransformedBounds()?.Bounds;
-            var viewportBounds = scrollViewer.GetTransformedBounds()?.Bounds;
-            if (itemBounds is null || viewportBounds is null)
-                continue;
-
-            // Both bounds are expressed relative to the visual root, so no unsupported
-            // TreeViewItem.TranslatePoint call is required.
-            var top = itemBounds.Value.Top - viewportBounds.Value.Top;
-            var bottom = itemBounds.Value.Bottom - viewportBounds.Value.Top;
-            // Preload as soon as the last item enters the visible scroll viewport.
-            if (bottom >= 0 && top <= viewportHeight)
-            {
-                var nextOffset = _metadataNextOffsets.GetValueOrDefault(categoryName);
-                _ = LoadMetadataPageAsync(categoryName, nextOffset);
-                return;
             }
         }
     }
