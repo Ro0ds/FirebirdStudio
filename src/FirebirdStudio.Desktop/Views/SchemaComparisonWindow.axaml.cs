@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Desktop.Sql;
@@ -17,6 +18,7 @@ internal sealed partial class SchemaComparisonWindow : Window
     private readonly HashSet<Guid> _appliedTargets = [];
     private CancellationTokenSource? _comparison;
     private bool _applying;
+    private IReadOnlyList<SchemaDifference> _differences = [];
 
     internal IReadOnlySet<Guid> AppliedTargets => _appliedTargets;
 
@@ -70,6 +72,7 @@ internal sealed partial class SchemaComparisonWindow : Window
         TargetBox.SelectionChanged += (_, _) => ResetResult();
         DifferenceList.SelectionChanged += (_, _) => ShowSelectedDifference();
         DifferenceTree.SelectionChanged += (_, _) => ShowSelectedDifference();
+        PendingOnly.IsCheckedChanged += (_, _) => ShowDifferences();
         FlatView.IsCheckedChanged += (_, _) =>
         {
             DifferenceList.IsVisible = FlatView.IsChecked == true;
@@ -92,11 +95,13 @@ internal sealed partial class SchemaComparisonWindow : Window
     {
         var selected = FlatView.IsChecked == true ? DifferenceList.SelectedItem : DifferenceTree.SelectedItem;
         var item = selected as SchemaDifference;
-        SourceDefinition.Text = item?.SourceDefinition ?? string.Empty;
-        TargetDefinition.Text = item?.TargetDefinition ?? string.Empty;
-        DependencyStatus.Text = item is { BlockingDependencies.Count: > 0 }
+        SourceDefinition.Text = item is null ? string.Empty : item.SourceDefinition ?? T("SchemaObjectAbsent");
+        TargetDefinition.Text = item is null ? string.Empty : item.TargetDefinition ?? T("SchemaObjectAbsent");
+        DependencyStatus.Text = item?.ScriptIssue is { } issue
+            ? T("SchemaInvalidCatalogSource", issue)
+            : item is { BlockingDependencies.Count: > 0 }
             ? T("SchemaDependencyDetails", string.Join(", ", item.BlockingDependencies.Select(DescribeDependency)))
-            : null;
+            : item is { Sql: null } ? T(item.Change == SchemaChange.TargetOnly ? "SchemaTargetOnlyReview" : "SchemaManualDetails") : null;
         DependencyStatus.IsVisible = DependencyStatus.Text is not null;
         ToolTip.SetTip(DependencyStatus, DependencyStatus.Text);
     }
@@ -104,9 +109,13 @@ internal sealed partial class SchemaComparisonWindow : Window
     private static string DescribeDependency(SchemaDependency dependency)
     {
         var kind = T($"SchemaObject{dependency.Object}");
-        return dependency.Arguments is { } arguments
-            ? T("SchemaIncompatibleProcedureCall", dependency.Name, arguments)
-            : $"{kind} {dependency.Name}" + (dependency.Column is null ? string.Empty : $".{dependency.Column}");
+        if (dependency.Arguments is { } arguments && dependency.RequiredArguments is { } minimum &&
+            dependency.MaximumArguments is { } maximum)
+        {
+            var expected = minimum == maximum ? minimum.ToString() : $"{minimum}–{maximum}";
+            return T("SchemaIncompatibleProcedureCall", dependency.Name, arguments, expected);
+        }
+        return $"{kind} {dependency.Name}" + (dependency.Column is null ? string.Empty : $".{dependency.Column}");
     }
 
     private static string DifferenceStatus(SchemaDifference item) =>
@@ -116,11 +125,15 @@ internal sealed partial class SchemaComparisonWindow : Window
     private void ResetResult()
     {
         ToolTip.SetTip(ResultStatus, null);
+        _differences = [];
+        PendingOnly.IsChecked = false;
+        PendingOnly.IsVisible = false;
         DifferenceList.SelectedIndex = -1;
         DifferenceList.ItemsSource = null;
         DifferenceTree.SelectedItem = null;
         DifferenceTree.ItemsSource = null;
         MigrationSql.Text = string.Empty;
+        MigrationStatus.Text = T("SchemaReviewSql");
         CopyButton.IsEnabled = false;
         ApplyButton.IsEnabled = false;
         CompareButton.IsEnabled = HasPair;
@@ -151,23 +164,23 @@ internal sealed partial class SchemaComparisonWindow : Window
             }, token);
             if (token.IsCancellationRequested)
                 return;
-            DifferenceList.ItemsSource = result.Differences;
-            if (result.Differences.Count > 0)
-                DifferenceList.SelectedIndex = 0;
-            DifferenceTree.ItemsSource = result.Differences
-                .GroupBy(item => item.Object switch
-                {
-                    SchemaObject.Column or SchemaObject.Constraint => SchemaObject.Table,
-                    _ => item.Object
-                })
-                .OrderBy(group => group.Key)
-                .Select(CreateDifferenceGroup)
-                .ToArray();
+            _differences = result.Differences;
+            var withSql = result.Differences.Count(item => item.Sql is not null);
+            var manual = result.Differences.Count - withSql;
+            PendingOnly.Content = T("SchemaPendingCount", manual);
+            PendingOnly.IsVisible = manual > 0;
+            if (appliedCommands is not null)
+            {
+                PendingOnly.IsChecked = manual > 0;
+                ComparisonTabs.SelectedIndex = 0;
+            }
+            ShowDifferences();
             MigrationSql.Text = result.MigrationSql;
+            MigrationStatus.Text = T("SchemaMigrationCounts", withSql, manual);
             CopyButton.IsEnabled = result.MigrationSql.Length > 0;
             ApplyButton.IsEnabled = CopyButton.IsEnabled;
             var summary = result.Differences.Count == 0 ? T("SchemaNoDifferences") :
-                T("SchemaDifferenceCount", result.Differences.Count, result.Differences.Count(item => item.Sql is not null));
+                T("SchemaDifferenceCount", result.Differences.Count, withSql);
             ResultStatus.Text = appliedCommands is { } count
                 ? T("SchemaApplyChecked", count, result.Differences.Count)
                 : summary;
@@ -188,6 +201,35 @@ internal sealed partial class SchemaComparisonWindow : Window
                 CompareButton.IsEnabled = HasPair;
             }
         }
+    }
+
+    private void ShowDifferences()
+    {
+        var items = PendingOnly.IsChecked == true ? _differences.Where(item => item.Sql is null).ToArray() : _differences;
+        DifferenceList.ItemsSource = items;
+        DifferenceList.SelectedIndex = items.Count == 0 ? -1 : 0;
+        var groups = items.GroupBy(item => item.Object is SchemaObject.Column or SchemaObject.Constraint
+                ? SchemaObject.Table : item.Object)
+            .OrderBy(group => group.Key).Select(CreateDifferenceGroup).ToArray();
+        DifferenceTree.ItemsSource = groups;
+        if (PendingOnly.IsChecked != true)
+            return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(DifferenceTree.ItemsSource, groups) || !DifferenceTree.IsVisible)
+                return;
+            DifferenceTree.UpdateLayout();
+            if (DifferenceTree.ContainerFromIndex(0) is not TreeViewItem category)
+                return;
+            category.IsExpanded = true;
+            DifferenceTree.UpdateLayout();
+            if (category.ContainerFromIndex(0) is TreeViewItem table && table.Header is DifferenceGroup)
+                table.IsExpanded = true;
+
+            var first = groups[0].Items.FirstOrDefault();
+            DifferenceTree.SelectedItem = first is DifferenceGroup tableGroup ? tableGroup.Items.FirstOrDefault() : first;
+        }, DispatcherPriority.Loaded);
     }
 
     private static DifferenceGroup CreateDifferenceGroup(IGrouping<SchemaObject, SchemaDifference> group)

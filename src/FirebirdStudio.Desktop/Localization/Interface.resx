@@ -620,5 +620,12 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="SchemaGroupCount" xml:space="preserve"><value>{0} ({1})</value></data>
   <data name="SchemaDependencyPending" xml:space="preserve"><value>Dependência pendente</value></data>
   <data name="SchemaDependencyDetails" xml:space="preserve"><value>Revise estes pré-requisitos antes de migrar este objeto. {0}</value></data>
-  <data name="SchemaIncompatibleProcedureCall" xml:space="preserve"><value>A procedure {0} não aceita {1} argumentos</value></data>
+  <data name="SchemaIncompatibleProcedureCall" xml:space="preserve"><value>A chamada passa {1} argumentos para {0}, que espera {2}</value></data>
+  <data name="SchemaPendingOnly" xml:space="preserve"><value>Mostrar diferenças sem SQL</value></data>
+  <data name="SchemaPendingCount" xml:space="preserve"><value>Mostrar diferenças sem SQL ({0})</value></data>
+  <data name="SchemaObjectAbsent" xml:space="preserve"><value>Objeto ausente</value></data>
+  <data name="SchemaManualDetails" xml:space="preserve"><value>Esta diferença ficou sem SQL gerado. Revise as definições abaixo.</value></data>
+  <data name="SchemaTargetOnlyReview" xml:space="preserve"><value>Este objeto existe só no destino. A remoção exige revisão.</value></data>
+  <data name="SchemaMigrationCounts" xml:space="preserve"><value>Diferenças com SQL {0} · Sem SQL {1}. Veja os detalhes na lista de diferenças.</value></data>
+  <data name="SchemaInvalidCatalogSource" xml:space="preserve"><value>Não foi possível converter o SQL da origem em um comando de migração. {0}</value></data>
 </root>

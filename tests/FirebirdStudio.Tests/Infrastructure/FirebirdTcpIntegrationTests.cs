@@ -245,10 +245,19 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(from, "CREATE TABLE EMPRESA (COD_EMP INTEGER NOT NULL)");
             await Execute(to, "CREATE TABLE EMPRESA (COD_EMP INTEGER)");
             await Execute(to, "INSERT INTO EMPRESA (COD_EMP) VALUES (1)");
+            await Execute(from, "CREATE TABLE PARENT_EXISTING (ID INTEGER NOT NULL CONSTRAINT PK_EXISTING PRIMARY KEY)");
+            await Execute(to, "CREATE TABLE PARENT_EXISTING (ID INTEGER NOT NULL)");
+            await Execute(from, """
+                CREATE TABLE CHILD_EXISTING (ID INTEGER,
+                  CONSTRAINT FK_EXISTING FOREIGN KEY (ID) REFERENCES PARENT_EXISTING (ID))
+                """);
+            await Execute(to, "CREATE TABLE CHILD_EXISTING (ID INTEGER)");
+            await Execute(from, "CREATE UNIQUE INDEX IX_UNIQUE_EXISTING ON CHILD_EXISTING (ID)");
+            await Execute(from, "CREATE INDEX IX_EXPRESSION_EXISTING ON CHILD_EXISTING COMPUTED BY (COALESCE(ID, 0))");
             await Execute(from, "CREATE VIEW Z_BASE AS SELECT ID FROM CHILD");
             await Execute(from, "CREATE VIEW A_DEPENDENT AS SELECT ID FROM Z_BASE");
             await Execute(from, "CREATE EXCEPTION EX_NEW 'new exception'");
-            const string createProcedure = "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN IF (P < 0) THEN EXCEPTION EX_NEW; R = P; SUSPEND; END";
+            const string createProcedure = "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN /* literal marker /* */ IF (P < 0) THEN EXCEPTION EX_NEW; R = P; SUSPEND; END";
             await Execute(from, createProcedure);
             await Execute(from, "CREATE VIEW TRIBUTOSPAGOS AS SELECT (SELECT R FROM /* dependency */ P_SCHEMA(1)) AS R FROM RDB$DATABASE");
             await Execute(from, "CREATE VIEW Z_TRIBUTOS_REPORT AS SELECT R FROM TRIBUTOSPAGOS");
@@ -271,7 +280,8 @@ public sealed class FirebirdTcpIntegrationTests
             var blockedCall = Assert.Single(FirebirdSchemaComparison.Compare(withIncompatibleCall, targetSchema).Differences,
                 item => item.Name == incompatibleCall.Name);
             Assert.Null(blockedCall.Sql);
-            Assert.Equal(new SchemaDependency(SchemaObject.Procedure, "\"P_SCHEMA\"", Arguments: 2),
+            Assert.Equal(new SchemaDependency(SchemaObject.Procedure, "\"P_SCHEMA\"", Arguments: 2,
+                    RequiredArguments: 1, MaximumArguments: 1),
                 Assert.Single(blockedCall.BlockingDependencies));
             var generatorCategory = Assert.Single(await sessions.GetMetadataAsync(from.ProfileId, token),
                 item => item.Name == "Generators");
@@ -305,6 +315,11 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("ADD \"An extra\"", comparison.MigrationSql);
             Assert.Contains("ADD CONSTRAINT \"FK_PARENT\"", comparison.MigrationSql);
             Assert.Contains("ADD CONSTRAINT \"CK_CHILD\"", comparison.MigrationSql);
+            var primary = comparison.MigrationSql.IndexOf("ADD CONSTRAINT \"PK_EXISTING\"", StringComparison.Ordinal);
+            var foreign = comparison.MigrationSql.IndexOf("ADD CONSTRAINT \"FK_EXISTING\"", StringComparison.Ordinal);
+            Assert.True(primary >= 0 && foreign > primary);
+            Assert.Contains("CREATE UNIQUE INDEX \"IX_UNIQUE_EXISTING\"", comparison.MigrationSql);
+            Assert.Contains("INDEX \"IX_EXPRESSION_EXISTING\"", comparison.MigrationSql);
             Assert.Contains("DEFAULT 'ok'", comparison.MigrationSql);
             Assert.Contains("CREATE TRIGGER \"TR_SCHEMA\"", comparison.MigrationSql);
             Assert.Contains(targetSchema.SupportsSequenceOptionsDdl

@@ -32,7 +32,7 @@ internal sealed partial class FirebirdProviderConnectionFactory
             const string catalogShapeSql = """
                 SELECT RDB$RELATION_NAME, RDB$FIELD_NAME FROM RDB$RELATION_FIELDS
                 WHERE RDB$RELATION_NAME IN ('RDB$RELATION_FIELDS', 'RDB$PROCEDURES', 'RDB$PROCEDURE_PARAMETERS',
-                    'RDB$GENERATORS', 'RDB$INDICES', 'RDB$TRIGGERS')
+                    'RDB$GENERATORS', 'RDB$INDICES', 'RDB$TRIGGERS', 'RDB$FUNCTION_ARGUMENTS')
                 """;
             var catalogFields = new HashSet<(string Relation, string Field)>();
             await ReadAsync(catalogShapeSql, row =>
@@ -166,11 +166,16 @@ internal sealed partial class FirebirdProviderConnectionFactory
             await ReadAsync("""
                 SELECT DISTINCT d.RDB$DEPENDENT_TYPE, d.RDB$DEPENDENT_NAME, d.RDB$DEPENDED_ON_TYPE,
                        d.RDB$DEPENDED_ON_NAME, d.RDB$FIELD_NAME
-                FROM RDB$DEPENDENCIES d WHERE d.RDB$DEPENDENT_TYPE IN (2, 5)
+                FROM RDB$DEPENDENCIES d WHERE d.RDB$DEPENDENT_TYPE IN (2, 5, 6)
                 ORDER BY 1, 2, 3, 4, 5
                 """, row =>
             {
-                var kind = Number(row, 0) == 5 ? SchemaObject.Procedure : SchemaObject.Trigger;
+                var kind = Number(row, 0) switch
+                {
+                    5 => SchemaObject.Procedure,
+                    6 => SchemaObject.Index,
+                    _ => SchemaObject.Trigger
+                };
                 var name = ReadName(row, 1)!;
                 var dependency = ReadName(row, 3)!;
                 var field = ReadName(row, 4);
@@ -210,6 +215,38 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 prerequisites.Add(new(SchemaObject.Function, ReadName(row, 0)!));
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
+            var standaloneArgument = catalogFields.Contains(("RDB$FUNCTION_ARGUMENTS", "RDB$PACKAGE_NAME"))
+                ? "AND a.RDB$PACKAGE_NAME IS NULL" : string.Empty;
+            var externalFunctions = new List<(string Name, int ArgumentCount)>();
+            await ReadAsync($"""
+                SELECT f.RDB$FUNCTION_NAME, COUNT(a.RDB$ARGUMENT_POSITION)
+                FROM RDB$FUNCTIONS f
+                LEFT JOIN RDB$FUNCTION_ARGUMENTS a ON a.RDB$FUNCTION_NAME = f.RDB$FUNCTION_NAME
+                    AND a.RDB$ARGUMENT_POSITION <> f.RDB$RETURN_ARGUMENT {standaloneArgument}
+                WHERE COALESCE(f.RDB$SYSTEM_FLAG, 0) = 0 AND f.RDB$MODULE_NAME IS NOT NULL
+                GROUP BY f.RDB$FUNCTION_NAME
+                """, row =>
+            {
+                externalFunctions.Add((ReadName(row, 0)!, Number(row, 1) ?? 0));
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+            foreach (var (name, argumentCount) in externalFunctions)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var arguments = string.Join(", ", Enumerable.Repeat("NULL", argumentCount));
+                await using var command = CreateCommand(
+                    $"SELECT {FirebirdDdlPreview.QuoteIdentifier(name)}({arguments}) FROM RDB$DATABASE", transaction);
+                try
+                {
+                    // Preparing resolves the server's UDF module without invoking the function.
+                    await command.PrepareAsync(cancellationToken).ConfigureAwait(false);
+                    prerequisites.Add(new(SchemaObject.Function, name));
+                }
+                catch (DbException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // A declaration can exist in the catalog even when its module is unavailable.
+                }
+            }
             var snapshotRelations = relations.Values.OrderBy(item => item.Name, StringComparer.Ordinal)
                 .Select(item => requiredProcedures.TryGetValue(item.Name, out var procedures)
                     ? item with { RequiredProcedures = procedures }

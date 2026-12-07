@@ -31,12 +31,13 @@
           <StackPanel Margin="12,8" Spacing="4">
             <TextBlock x:Name="ResultStatus" TextWrapping="Wrap" Classes="panel-title" />
             <CheckBox x:Name="FlatView" Content="{loc:StudioText SchemaFlatView}" />
+            <CheckBox x:Name="PendingOnly" Content="{loc:StudioText SchemaPendingOnly}" IsVisible="False" />
           </StackPanel>
           <TreeView Grid.Row="1" x:Name="DifferenceTree" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
           <ListBox Grid.Row="1" x:Name="DifferenceList" IsVisible="False" />
         </Grid>
       </Border>
-      <TabControl Grid.Column="1">
+      <TabControl Grid.Column="1" x:Name="ComparisonTabs">
         <TabItem Header="{loc:StudioText SchemaDefinitions}">
           <Grid RowDefinitions="Auto,Auto,*,Auto,*" RowSpacing="6" Margin="8">
             <TextBlock x:Name="DependencyStatus" Classes="information" TextWrapping="Wrap" MaxLines="4"
@@ -49,7 +50,8 @@
         </TabItem>
         <TabItem Header="{loc:StudioText SchemaMigrationSql}">
           <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="8">
-            <TextBlock Text="{loc:StudioText SchemaReviewSql}" Classes="secondary" TextWrapping="Wrap" />
+            <TextBlock x:Name="MigrationStatus" Text="{loc:StudioText SchemaReviewSql}"
+                       Classes="secondary" TextWrapping="Wrap" />
             <edit:TextEditor Grid.Row="1" x:Name="MigrationSql" IsReadOnly="True" WordWrap="False"
                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
           </Grid>

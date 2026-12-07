@@ -217,7 +217,7 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 ORDER BY 1, s.RDB$FIELD_POSITION
                 """;
             var indexes = new Dictionary<string, (string Definition, string Relation, List<string> Fields,
-                string? Condition, bool Active, bool Unique, bool Descending, bool Expression)>(StringComparer.Ordinal);
+                string? Condition, bool Active, bool Unique, bool Descending, string? Expression)>(StringComparer.Ordinal);
             await read(indexSql, async row =>
             {
                 var name = ReadName(row, 0)!;
@@ -228,13 +228,15 @@ internal sealed partial class FirebirdProviderConnectionFactory
                     var descending = Number(row, 3) == 1;
                     var active = Number(row, 4) != 1;
                     var expression = await ReadSchemaSourceAsync(row, 5, token).ConfigureAwait(false);
+                    if (expression is not null)
+                        expression = NormalizeIndexExpression(expression);
                     var definition = $"{(unique ? "UNIQUE " : string.Empty)}" +
                         $"{(descending ? "DESCENDING" : "ASCENDING")} INDEX " +
                         $"ON {QuoteIdentifier(relation)} · {(active ? "ACTIVE" : "INACTIVE")}";
                     if (expression is not null)
                         definition += $"\nCOMPUTED BY {expression}";
                     index = (definition, relation, [], await ReadSchemaSourceAsync(row, 6, token).ConfigureAwait(false),
-                        active, unique, descending, expression is not null);
+                        active, unique, descending, expression);
                     indexes.Add(name, index);
                 }
                 if (ReadName(row, 7) is { } field)
@@ -247,11 +249,13 @@ internal sealed partial class FirebirdProviderConnectionFactory
                     index.Definition + (index.Fields.Count == 0 ? string.Empty : $"\n({columns})") +
                     (index.Condition is null ? string.Empty : $"\nWHERE {index.Condition}"))
                 {
-                    CreateSql = index.Active && !index.Unique && !index.Expression && index.Condition is null && index.Fields.Count > 0
-                        ? $"CREATE {(index.Descending ? "DESCENDING " : string.Empty)}INDEX {QuoteIdentifier(name)} " +
-                          $"ON {QuoteIdentifier(index.Relation)} ({columns})"
+                    CreateSql = index.Active && index.Condition is null && (index.Expression is not null || index.Fields.Count > 0)
+                        ? $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}{(index.Descending ? "DESCENDING " : string.Empty)}" +
+                          $"INDEX {QuoteIdentifier(name)} ON {QuoteIdentifier(index.Relation)} " +
+                          (index.Expression is { } expression ? $"COMPUTED BY ({expression})" : $"({columns})")
                         : null,
-                    Dependencies = index.Fields.Select(field => new SchemaDependency(SchemaObject.Table, index.Relation, field)).ToArray()
+                    Dependencies = index.Fields.Count == 0 ? [new(SchemaObject.Table, index.Relation)] :
+                        index.Fields.Select(field => new SchemaDependency(SchemaObject.Table, index.Relation, field)).ToArray()
                 });
             }
 
