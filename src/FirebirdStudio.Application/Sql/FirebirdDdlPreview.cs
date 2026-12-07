@@ -150,6 +150,6 @@ public static class FirebirdDdlPreview
         return part is null ? null : part[(prefix.Length + 1)..].Trim();
     }
 
-    private static string QuoteIdentifier(string identifier) =>
+    public static string QuoteIdentifier(string identifier) =>
         "\"" + identifier.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 }

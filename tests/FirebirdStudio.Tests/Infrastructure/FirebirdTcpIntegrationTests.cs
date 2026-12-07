@@ -195,6 +195,81 @@ public sealed class FirebirdTcpIntegrationTests
         }
     }
 
+    [Fact(Skip = "Set FIREBIRD_TEST_CLIENT_LIBRARY to an embedded client library.",
+        SkipUnless = nameof(HasEmbeddedClient))]
+    [Trait("Category", "FirebirdIntegration")]
+    public async Task GeneratesAndAppliesSchemaMigrationOverEmbeddedFirebird()
+    {
+        const string password = "masterkey";
+        var token = TestContext.Current.CancellationToken;
+        var client = GetRequiredSetting("FIREBIRD_TEST_CLIENT_LIBRARY");
+        ConnectionProfile Profile(string name) => new()
+        {
+            Name = name,
+            Database = Path.Combine(Path.GetTempPath(), $"studio-schema-{Guid.NewGuid():N}.fdb"),
+            ServerType = ConnectionServerType.Embedded,
+            ClientLibraryPath = client,
+            Pooling = false
+        };
+        var source = Profile("Schema source");
+        var target = Profile("Schema target");
+        var created = new List<ConnectionProfile>();
+        try
+        {
+            foreach (var profile in new[] { source, target })
+            {
+                await FirebirdDatabaseCreator.CreateAsync(profile, password, token);
+                created.Add(profile);
+            }
+
+            await using var sessions = new FirebirdSessionManager();
+            async Task<ConnectionSessionInfo> Connect(ConnectionProfile profile)
+            {
+                var result = await sessions.ConnectAsync(profile, password, token);
+                Assert.True(result.Succeeded, result.Message);
+                return Assert.IsType<ConnectionSessionInfo>(result.Session);
+            }
+            var from = await Connect(source);
+            var to = await Connect(target);
+            Task Execute(ConnectionSessionInfo session, string sql) =>
+                sessions.ExecuteSqlAsync(session.ProfileId, sql, token);
+
+            await Execute(from, "CREATE TABLE PARENT (ID INTEGER NOT NULL CONSTRAINT PK_PARENT PRIMARY KEY)");
+            await Execute(from, """
+                CREATE TABLE CHILD (ID INTEGER, PARENT_ID INTEGER, LABEL VARCHAR(20) CHARACTER SET UTF8 DEFAULT 'ok',
+                  CONSTRAINT FK_PARENT FOREIGN KEY (PARENT_ID) REFERENCES PARENT (ID),
+                  CONSTRAINT CK_CHILD CHECK (ID >= 0))
+                """);
+            await Execute(from, "CREATE TABLE EXISTING (ID INTEGER, \"An extra\" INTEGER)");
+            await Execute(to, "CREATE TABLE EXISTING (ID INTEGER, KEEP_ME INTEGER)");
+            await Execute(from, "CREATE VIEW Z_BASE AS SELECT ID FROM CHILD");
+            await Execute(from, "CREATE VIEW A_DEPENDENT AS SELECT ID FROM Z_BASE");
+
+            var sourceSchema = await sessions.GetSchemaSnapshotAsync(from, token);
+            var targetSchema = await sessions.GetSchemaSnapshotAsync(to, token);
+            var comparison = FirebirdSchemaComparison.Compare(sourceSchema, targetSchema);
+            Assert.Contains("ADD \"An extra\"", comparison.MigrationSql);
+            Assert.Contains("ADD CONSTRAINT \"FK_PARENT\"", comparison.MigrationSql);
+            Assert.Contains("ADD CONSTRAINT \"CK_CHILD\"", comparison.MigrationSql);
+            Assert.Contains("DEFAULT 'ok'", comparison.MigrationSql);
+            Assert.DoesNotContain("DROP", comparison.MigrationSql);
+            var commands = FirebirdSqlScriptParser.Parse(comparison.MigrationSql);
+            foreach (var command in commands)
+                await Execute(to, command.Sql);
+
+            var migrated = await sessions.GetSchemaSnapshotAsync(to, token);
+            var remaining = FirebirdSchemaComparison.Compare(sourceSchema, migrated).Differences;
+            var extra = Assert.Single(remaining);
+            Assert.Equal(SchemaChange.TargetOnly, extra.Change);
+            Assert.Contains("KEEP_ME", extra.Name);
+        }
+        finally
+        {
+            foreach (var profile in created)
+                FbConnection.DropDatabase(FirebirdConnectionStringFactory.Build(profile, password));
+        }
+    }
+
     private static async Task VerifyManualTransactionsAsync(
         FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken ct)
     {

@@ -5,6 +5,7 @@ namespace FirebirdStudio.Infrastructure.Connections.Provider;
 
 internal interface IFirebirdProviderConnection : IAsyncDisposable
 {
+    Task<DatabaseSchemaSnapshot> ReadSchemaSnapshotAsync(CancellationToken cancellationToken);
     Task OpenAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataPageAsync(

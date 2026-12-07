@@ -328,6 +328,9 @@ public sealed partial class MainWindow : Window
         _metadataTree.AttachedToVisualTree += (_, _) =>
             Dispatcher.UIThread.Post(AttachMetadataTreeScrollViewer);
         this.FindControl<MenuItem>("AddConnectionMenuItem")!.Click += OnAddConnectionClick;
+        this.FindControl<MenuItem>("CompareSchemasMenuItem")!.Click += async (_, _) =>
+            await new SchemaComparisonWindow(_sessionManager, SelectedConnection?.Id,
+                async sql => await CopyToClipboardAsync(sql, T("SchemaCopySql"), T("SchemaSqlCopied"))).ShowDialog(this);
         this.FindControl<MenuItem>("ExitMenuItem")!.Click += (_, _) => Close();
         _editButton.Click += OnEditConnectionClick;
         _removeButton.Click += OnRemoveConnectionClick;

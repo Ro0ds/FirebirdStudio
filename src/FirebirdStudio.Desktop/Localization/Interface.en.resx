@@ -570,4 +570,31 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="QueueElapsedHint" xml:space="preserve"><value>Elapsed time</value></data>
   <data name="HistoryCurrentTab" xml:space="preserve"><value>Current tab</value></data>
   <data name="HistoryAllTabs" xml:space="preserve"><value>All history</value></data>
+  <data name="CompareSchemas" xml:space="preserve"><value>Compare schemas</value></data>
+  <data name="SchemaSource" xml:space="preserve"><value>Source</value></data>
+  <data name="SchemaTarget" xml:space="preserve"><value>Target</value></data>
+  <data name="SchemaCompare" xml:space="preserve"><value>Compare</value></data>
+  <data name="SchemaScope" xml:space="preserve"><value>Compares tables, columns, constraints and views from two connected databases.</value></data>
+  <data name="SchemaDefinitions" xml:space="preserve"><value>Definitions</value></data>
+  <data name="SchemaMigrationSql" xml:space="preserve"><value>Migration SQL</value></data>
+  <data name="SchemaReviewSql" xml:space="preserve"><value>Review this script before running it on the target. Differences marked for review require manual changes.</value></data>
+  <data name="SchemaCopySql" xml:space="preserve"><value>Copy migration SQL</value></data>
+  <data name="SchemaSqlCopied" xml:space="preserve"><value>Migration SQL copied</value></data>
+  <data name="SchemaReady" xml:space="preserve"><value>Ready to compare</value></data>
+  <data name="SchemaSelectPair" xml:space="preserve"><value>Select two different active connections.</value></data>
+  <data name="SchemaReading" xml:space="preserve"><value>Reading schemas…</value></data>
+  <data name="SchemaNoDifferences" xml:space="preserve"><value>No differences in the compared objects.</value></data>
+  <data name="SchemaDifferenceCount" xml:space="preserve"><value>Differences {0} · With SQL {1}</value></data>
+  <data name="SchemaCompareFailed" xml:space="preserve"><value>Comparison failed. {0}</value></data>
+  <data name="SchemaDifference" xml:space="preserve"><value>{0} · {1} · {2} · {3}</value></data>
+  <data name="SchemaManual" xml:space="preserve"><value>Review</value></data>
+  <data name="SchemaSqlAvailable" xml:space="preserve"><value>SQL available</value></data>
+  <data name="SchemaChangeMissing" xml:space="preserve"><value>Missing in target</value></data>
+  <data name="SchemaChangeDifferent" xml:space="preserve"><value>Different</value></data>
+  <data name="SchemaChangeTargetOnly" xml:space="preserve"><value>Target only</value></data>
+  <data name="SchemaChangeKindConflict" xml:space="preserve"><value>Object type conflict</value></data>
+  <data name="SchemaObjectTable" xml:space="preserve"><value>Table</value></data>
+  <data name="SchemaObjectView" xml:space="preserve"><value>View</value></data>
+  <data name="SchemaObjectColumn" xml:space="preserve"><value>Column</value></data>
+  <data name="SchemaObjectConstraint" xml:space="preserve"><value>Constraint</value></data>
 </root>

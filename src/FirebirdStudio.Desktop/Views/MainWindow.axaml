@@ -140,6 +140,7 @@
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionRefreshIcon}" />
               </MenuItem.Icon>
             </MenuItem>
+            <MenuItem Header="{loc:StudioText CompareSchemas}" x:Name="CompareSchemasMenuItem" />
           </MenuItem>
           <MenuItem Header="{loc:StudioText QueryMenu}">
             <MenuItem Header="{loc:StudioText Execute}" x:Name="ExecuteMenuItem" IsEnabled="False">

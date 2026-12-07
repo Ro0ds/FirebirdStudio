@@ -1,0 +1,11 @@
+namespace FirebirdStudio.Application.Connections;
+
+public sealed record DatabaseSchemaSnapshot(IReadOnlyList<SchemaRelation> Relations);
+
+public sealed record SchemaRelation(string Name, bool IsView, int RelationType, string? ViewSource,
+    IReadOnlyList<SchemaColumn> Columns, IReadOnlyList<SchemaConstraint> Constraints, IReadOnlyList<string> Dependencies);
+
+public sealed record SchemaColumn(string Name, string Definition, string CatalogSignature, bool CanGenerate, bool RequiresValue);
+
+public sealed record SchemaConstraint(string Name, string Type, IReadOnlyList<string> Columns, string? ReferenceTable,
+    IReadOnlyList<string> ReferenceColumns, string? UpdateRule, string? DeleteRule, string? CheckSource);

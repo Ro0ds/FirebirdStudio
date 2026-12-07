@@ -1,4 +1,5 @@
 using FirebirdSql.Data.FirebirdClient;
+using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Infrastructure.Connections;
 using FirebirdStudio.Core.Database;
 using FirebirdStudio.Infrastructure.Connections.Provider;
@@ -471,6 +472,8 @@ public sealed class FirebirdSessionManagerTests
 
     private sealed class FakeConnection(FakeConnectionFactory owner) : IFirebirdProviderConnection
     {
+        public Task<DatabaseSchemaSnapshot> ReadSchemaSnapshotAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new DatabaseSchemaSnapshot([]));
         public bool IsDisposed { get; private set; }
         public int DisposeAttempts { get; private set; }
         public Exception? DisposeException { get; set; } = owner.DisposeException;

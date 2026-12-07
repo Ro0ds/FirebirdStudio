@@ -181,6 +181,10 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             .OrderBy(session => session.ProfileName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
+    public Task<DatabaseSchemaSnapshot> GetSchemaSnapshotAsync(ConnectionSessionInfo session, CancellationToken cancellationToken) =>
+        UseAuxiliaryConnectionAsync(session.ProfileId, session,
+            (connection, token) => connection.ReadSchemaSnapshotAsync(token), cancellationToken, cancelOnDisconnect: true);
+
     public async Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataAsync(
         Guid profileId,
         CancellationToken cancellationToken = default)
