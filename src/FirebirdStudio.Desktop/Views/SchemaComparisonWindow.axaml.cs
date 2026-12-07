@@ -11,6 +11,8 @@ namespace FirebirdStudio.Desktop.Views;
 
 internal sealed partial class SchemaComparisonWindow : Window
 {
+    private sealed record DifferenceGroup(string Title, IReadOnlyList<SchemaDifference> Items);
+
     private readonly IFirebirdSessionManager _sessions;
     private readonly HashSet<Guid> _appliedTargets = [];
     private CancellationTokenSource? _comparison;
@@ -43,17 +45,36 @@ internal sealed partial class SchemaComparisonWindow : Window
             ToolTip.SetTip(text, label);
             return text;
         });
+        DifferenceTree.DataTemplates.Add(new FuncTreeDataTemplate<DifferenceGroup>((group, _) =>
+            new TextBlock { Text = group?.Title, Classes = { "panel-title" } }, group => group.Items));
+        DifferenceTree.DataTemplates.Add(new FuncDataTemplate<SchemaDifference>((item, _) =>
+        {
+            if (item is null)
+                return new TextBlock();
+
+            var name = new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTip.SetTip(name, item.Name);
+            var status = $"{T($"SchemaObject{item.Object}")} · {T($"SchemaChange{item.Change}")} · " +
+                T(item.Sql is null ? "SchemaManual" : "SchemaSqlAvailable");
+            return new StackPanel
+            {
+                Spacing = 2,
+                Children = { name, new TextBlock { Text = status, Classes = { "secondary" }, TextWrapping = TextWrapping.Wrap } }
+            };
+        }));
         foreach (var editor in new[] { SourceDefinition, TargetDefinition, MigrationSql })
             editor.TextArea.TextView.LineTransformers.Insert(
                 0, new FirebirdSqlSyntaxColorizer(() => ActualThemeVariant == ThemeVariant.Dark));
 
         SourceBox.SelectionChanged += (_, _) => ResetResult();
         TargetBox.SelectionChanged += (_, _) => ResetResult();
-        DifferenceList.SelectionChanged += (_, _) =>
+        DifferenceList.SelectionChanged += (_, _) => ShowSelectedDifference();
+        DifferenceTree.SelectionChanged += (_, _) => ShowSelectedDifference();
+        FlatView.IsCheckedChanged += (_, _) =>
         {
-            var item = DifferenceList.SelectedItem as SchemaDifference;
-            SourceDefinition.Text = item?.SourceDefinition ?? string.Empty;
-            TargetDefinition.Text = item?.TargetDefinition ?? string.Empty;
+            DifferenceList.IsVisible = FlatView.IsChecked == true;
+            DifferenceTree.IsVisible = !DifferenceList.IsVisible;
+            ShowSelectedDifference();
         };
         CompareButton.Click += async (_, _) => await CompareAsync();
         CopyButton.Click += (_, _) => copy(MigrationSql.Text);
@@ -67,10 +88,20 @@ internal sealed partial class SchemaComparisonWindow : Window
     private bool HasPair => SourceBox.SelectedItem is ConnectionSessionInfo source &&
         TargetBox.SelectedItem is ConnectionSessionInfo target && source.ProfileId != target.ProfileId;
 
+    private void ShowSelectedDifference()
+    {
+        var selected = FlatView.IsChecked == true ? DifferenceList.SelectedItem : DifferenceTree.SelectedItem;
+        var item = selected as SchemaDifference;
+        SourceDefinition.Text = item?.SourceDefinition ?? string.Empty;
+        TargetDefinition.Text = item?.TargetDefinition ?? string.Empty;
+    }
+
     private void ResetResult()
     {
         DifferenceList.SelectedIndex = -1;
         DifferenceList.ItemsSource = null;
+        DifferenceTree.SelectedItem = null;
+        DifferenceTree.ItemsSource = null;
         MigrationSql.Text = string.Empty;
         CopyButton.IsEnabled = false;
         ApplyButton.IsEnabled = false;
@@ -105,6 +136,25 @@ internal sealed partial class SchemaComparisonWindow : Window
             DifferenceList.ItemsSource = result.Differences;
             if (result.Differences.Count > 0)
                 DifferenceList.SelectedIndex = 0;
+            DifferenceTree.ItemsSource = result.Differences
+                .GroupBy(item => item.Object switch
+                {
+                    SchemaObject.Column or SchemaObject.Constraint => SchemaObject.Table,
+                    _ => item.Object
+                })
+                .OrderBy(group => group.Key)
+                .Select(group =>
+                {
+                    var title = T(group.Key switch
+                    {
+                        SchemaObject.Table => "Tables",
+                        SchemaObject.View => "Views",
+                        _ => $"SchemaObject{group.Key}"
+                    });
+                    var items = group.ToArray();
+                    return new DifferenceGroup(T("SchemaGroupCount", title, items.Length), items);
+                })
+                .ToArray();
             MigrationSql.Text = result.MigrationSql;
             CopyButton.IsEnabled = result.MigrationSql.Length > 0;
             ApplyButton.IsEnabled = CopyButton.IsEnabled;

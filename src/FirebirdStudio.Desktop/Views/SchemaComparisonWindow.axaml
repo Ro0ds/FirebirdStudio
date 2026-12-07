@@ -28,8 +28,12 @@
       <Border Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioDividerBrush}"
               BorderThickness="1" CornerRadius="6">
         <Grid RowDefinitions="Auto,*">
-          <TextBlock x:Name="ResultStatus" Margin="12,8" TextWrapping="Wrap" Classes="panel-title" />
-          <ListBox Grid.Row="1" x:Name="DifferenceList" />
+          <StackPanel Margin="12,8" Spacing="4">
+            <TextBlock x:Name="ResultStatus" TextWrapping="Wrap" Classes="panel-title" />
+            <CheckBox x:Name="FlatView" Content="{loc:StudioText SchemaFlatView}" />
+          </StackPanel>
+          <TreeView Grid.Row="1" x:Name="DifferenceTree" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+          <ListBox Grid.Row="1" x:Name="DifferenceList" IsVisible="False" />
         </Grid>
       </Border>
       <TabControl Grid.Column="1">
