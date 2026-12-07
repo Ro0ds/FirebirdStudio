@@ -18,7 +18,7 @@
 
 - The latest 250 submitted executions are stored in `query-history.json` under the application data directory.
 - Both successful and failed/cancelled attempts are retained.
-- The exact SQL text is stored so a double-click can restore it without changing whitespace or literals. Bound parameter values are not stored; restored parameterized queries prompt again before execution.
+- The exact SQL text is stored so a double-click can restore it without changing whitespace or literals. Bound parameter values are not stored; restored parameterized queries prompt again before execution. Query History defaults to the active editor. **All history** includes other tabs and older entries without an editor identity. Clearing history applies to the selected scope. Editor identities survive rename and workspace recovery.
 - Entries retain execution time, connection profile ID/name, outcome, and SQL text. Passwords and connection strings are not written by the history store.
 - SQL literals may themselves contain sensitive values. The history is not a secret store; do not embed credentials or other secrets in SQL text.
 - The file is written through a temporary file and atomically replaced. On Unix-like systems, directory/file permissions are restricted to the current user.

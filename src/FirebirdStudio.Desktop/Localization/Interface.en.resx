@@ -565,4 +565,6 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="QueueWaitingCount" xml:space="preserve"><value>Waiting: {0:N0}</value></data>
   <data name="QueueRemoveItem" xml:space="preserve"><value>Remove from queue</value></data>
   <data name="QueueElapsedHint" xml:space="preserve"><value>Elapsed time</value></data>
+  <data name="HistoryCurrentTab" xml:space="preserve"><value>Current tab</value></data>
+  <data name="HistoryAllTabs" xml:space="preserve"><value>All history</value></data>
 </root>

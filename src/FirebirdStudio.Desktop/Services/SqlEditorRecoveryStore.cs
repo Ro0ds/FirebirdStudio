@@ -8,7 +8,8 @@ internal sealed record SqlEditorRecoverySnapshot(
     string[] Titles,
     string[] Queries,
     int ActiveEditorIndex,
-    bool[]? ScriptTabs = null);
+    bool[]? ScriptTabs = null,
+    Guid[]? EditorIds = null);
 
 internal sealed class SqlEditorRecoveryStore
 {

@@ -567,4 +567,6 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="QueueWaitingCount" xml:space="preserve"><value>Aguardando: {0:N0}</value></data>
   <data name="QueueRemoveItem" xml:space="preserve"><value>Remover da fila</value></data>
   <data name="QueueElapsedHint" xml:space="preserve"><value>Tempo decorrido</value></data>
+  <data name="HistoryCurrentTab" xml:space="preserve"><value>Aba atual</value></data>
+  <data name="HistoryAllTabs" xml:space="preserve"><value>Histórico geral</value></data>
 </root>
