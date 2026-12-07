@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:FirebirdStudio.Desktop.Services"
+        x:Class="FirebirdStudio.Desktop.Views.ExecutionPlanWindow"
+        Title="{loc:StudioText ExecutionPlan}" Width="720" Height="340" MinWidth="360" MinHeight="220"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource StudioWorkspaceBrush}">
+  <Grid RowDefinitions="*,Auto">
+    <TextBox x:Name="PlanText" Margin="16,12" IsReadOnly="True" AcceptsReturn="True"
+             TextWrapping="NoWrap" FontFamily="{DynamicResource StudioMonospaceFont}"
+             ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
+             AutomationProperties.Name="{loc:StudioText ExecutionPlan}" />
+    <Border Grid.Row="1" Padding="16,10" Background="{DynamicResource StudioSurfaceBrush}"
+            BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,1,0,0">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="CopyButton" Classes="action compact" Content="{loc:StudioText Copy}" />
+        <Button x:Name="CloseButton" Classes="action compact" Content="{loc:StudioText Close}" IsCancel="True" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

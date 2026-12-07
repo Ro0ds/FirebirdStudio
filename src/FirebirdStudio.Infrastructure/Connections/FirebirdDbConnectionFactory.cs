@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Reflection;
 using System.Runtime.Loader;
 using FirebirdSql.Data.FirebirdClient;
 
@@ -20,6 +21,27 @@ internal static class FirebirdDbConnectionFactory
         var provider = EmbeddedProviders.GetOrAdd(options.ClientLibrary,
             library => new Lazy<Type>(() => LoadEmbeddedProvider(library))).Value;
         return (DbConnection)Activator.CreateInstance(provider, connectionString)!;
+    }
+
+    public static async Task<string?> ReadCommandPlanAsync(DbCommand command, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (command is FbCommand serverCommand)
+                return await serverCommand.GetCommandPlanAsync(cancellationToken).ConfigureAwait(false);
+
+            // Embedded commands come from an isolated copy of the same provider.
+            var method = command.GetType().GetMethod(nameof(FbCommand.GetCommandPlanAsync), [typeof(CancellationToken)]);
+            return method?.Invoke(command, BindingFlags.DoNotWrapExceptions, null, [cancellationToken], null)
+                is Task<string> plan ? await plan.ConfigureAwait(false) : null;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException &&
+            (exception is DbException || exception.GetType().Assembly == command.GetType().Assembly))
+        {
+            // Plan lookup is optional. The normal execution path still owns SQL errors and cancellation.
+            cancellationToken.ThrowIfCancellationRequested();
+            return null;
+        }
     }
 
     private static Type LoadEmbeddedProvider(string library)

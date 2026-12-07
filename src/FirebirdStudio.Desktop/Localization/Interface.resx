@@ -549,6 +549,8 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="FirebirdDownloadTlsFailed" xml:space="preserve"><value>Não foi possível estabelecer uma conexão segura com o GitHub para baixar o motor Firebird. {0}</value></data>
   <data name="FirebirdDownloadCancelled" xml:space="preserve"><value>Download do motor cancelado.</value></data>
   <data name="ExternalFirebirdLibrary" xml:space="preserve"><value>Usar uma biblioteca cliente externa</value></data>
+  <data name="ExecutionPlan" xml:space="preserve"><value>Plano de execução</value></data>
+  <data name="ExecutionPlanCopied" xml:space="preserve"><value>Plano de execução copiado</value></data>
   <data name="ExecuteScriptBatch" xml:space="preserve"><value>Executar arquivos SQL em lote</value></data>
   <data name="ScriptBatchMoveUp" xml:space="preserve"><value>Subir</value></data>
   <data name="ScriptBatchMoveDown" xml:space="preserve"><value>Descer</value></data>

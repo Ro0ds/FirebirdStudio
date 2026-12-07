@@ -387,16 +387,22 @@ public sealed class FirebirdTcpIntegrationTests
             SELECT 5 FROM RDB$DATABASE ORDER BY 1
             """;
         var seen = new List<string>();
+        string? executionPlan = null;
         var last = await sessions.ReadSqlPagesAsync(session, sql, null, 2, async (page, token) =>
         {
             Assert.True(page.HasMoreRows);
             Assert.Equal(2, page.Rows.Count);
+            Assert.Contains("RDB$DATABASE", page.ExecutionPlan);
+            executionPlan ??= page.ExecutionPlan;
+            Assert.Equal(executionPlan, page.ExecutionPlan);
             seen.AddRange(page.Rows.Select(row => Assert.Single(row)));
             var query = await sessions.ExecuteSqlAsync(session.ProfileId, "SELECT 9 FROM RDB$DATABASE", token);
             Assert.Equal("9", Assert.Single(Assert.Single(query.Rows)));
+            Assert.Contains("RDB$DATABASE", query.ExecutionPlan);
             return true;
         }, ct);
         Assert.False(last.HasMoreRows);
+        Assert.Equal(executionPlan, last.ExecutionPlan);
         seen.Add(Assert.Single(Assert.Single(last.Rows)));
         Assert.Equal(new[] { "1", "2", "3", "4", "5" }, seen);
 

@@ -42,6 +42,7 @@ public sealed partial class QueryResultsView : UserControl
     internal static readonly IComparer<IComparable?> SortValueComparer = Comparer<IComparable?>.Create(CompareSortValues);
     private ResultTableRow[] _resultRows = [];
     private SqlExecutionResult? _currentResult;
+    private string? _executionPlan;
     private ExperimentalResultsGrid? _experimentalGrid;
     private bool _experimentalGridEnabled;
     private SortHeader? _activeSortHeader;
@@ -52,6 +53,7 @@ public sealed partial class QueryResultsView : UserControl
     internal event EventHandler? PreviousPageRequested;
     internal event EventHandler? StopPagingRequested;
     internal event Action<string>? CopyRowRequested;
+    internal event Action<string>? CopyExecutionPlanRequested;
 
     public QueryResultsView()
     {
@@ -63,6 +65,11 @@ public sealed partial class QueryResultsView : UserControl
         FirstResultRowButton.Click += (_, _) => NavigateToRow(0);
         LastResultRowButton.Click += (_, _) => NavigateToRow(RowCount - 1);
         CopyResultRowButton.Click += (_, _) => CopySelectedRow();
+        ExecutionPlanButton.Click += async (_, _) =>
+        {
+            if (_executionPlan is { } plan && TopLevel.GetTopLevel(this) is Window owner)
+                await new ExecutionPlanWindow(plan, text => CopyExecutionPlanRequested?.Invoke(text)).ShowDialog(owner);
+        };
         QueryResultsGrid.SelectionChanged += (_, _) => UpdateCopyAvailability();
         QueryResultsGrid.ContainerPrepared += OnResultRowPrepared;
         QueryResultsGrid.KeyDown += OnGridKeyDown;
@@ -128,6 +135,7 @@ public sealed partial class QueryResultsView : UserControl
 
     internal void ShowResult(SqlExecutionResult result, long first = 0)
     {
+        _executionPlan = string.IsNullOrWhiteSpace(result.ExecutionPlan) ? null : result.ExecutionPlan.Trim();
         var summary = T("StatementCompleted");
         if (result.Columns.Count > 0)
         {
@@ -189,6 +197,9 @@ public sealed partial class QueryResultsView : UserControl
 
     private void ShowStatus(Status status, string summary, TimeSpan? elapsed = null, bool isPartial = false)
     {
+        if (status != Status.Completed)
+            _executionPlan = null;
+        ExecutionPlanButton.IsVisible = _executionPlan is not null;
         var showGrid = status == Status.Completed && _currentResult is not null;
         if (!showGrid)
         {
