@@ -88,6 +88,7 @@
   <data name="CopyingResultRow" xml:space="preserve"><value>Copying result row</value></data>
   <data name="ExecutionPlan" xml:space="preserve"><value>Execution plan</value></data>
   <data name="ExecutionPlanCopied" xml:space="preserve"><value>Execution plan copied</value></data>
+  <data name="CopyOriginalPlan" xml:space="preserve"><value>Copy original</value></data>
   <data name="CreateConnectionDialog" xml:space="preserve"><value>Create connection…</value></data>
   <data name="CredentialStoreUnavailable" xml:space="preserve"><value>The operating system credential store is unavailable. You can still connect by entering the password manually. Details: {0}</value></data>
   <data name="Data" xml:space="preserve"><value>Data</value></data>

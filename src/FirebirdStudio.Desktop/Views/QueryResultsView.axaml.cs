@@ -135,7 +135,7 @@ public sealed partial class QueryResultsView : UserControl
 
     internal void ShowResult(SqlExecutionResult result, long first = 0)
     {
-        _executionPlan = string.IsNullOrWhiteSpace(result.ExecutionPlan) ? null : result.ExecutionPlan.Trim();
+        _executionPlan = string.IsNullOrWhiteSpace(result.ExecutionPlan) ? null : result.ExecutionPlan;
         var summary = T("StatementCompleted");
         if (result.Columns.Count > 0)
         {
