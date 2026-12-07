@@ -40,7 +40,7 @@ internal sealed partial class SchemaComparisonWindow : Window
                 return new TextBlock();
 
             var label = T("SchemaDifference", T($"SchemaChange{item.Change}"), T($"SchemaObject{item.Object}"),
-                item.Name, T(item.Sql is null ? "SchemaManual" : "SchemaSqlAvailable"));
+                item.Name, DifferenceStatus(item));
             var text = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis };
             ToolTip.SetTip(text, label);
             return text;
@@ -55,7 +55,7 @@ internal sealed partial class SchemaComparisonWindow : Window
             var name = new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis };
             ToolTip.SetTip(name, item.Name);
             var status = $"{T($"SchemaObject{item.Object}")} · {T($"SchemaChange{item.Change}")} · " +
-                T(item.Sql is null ? "SchemaManual" : "SchemaSqlAvailable");
+                DifferenceStatus(item);
             return new StackPanel
             {
                 Spacing = 2,
@@ -94,7 +94,17 @@ internal sealed partial class SchemaComparisonWindow : Window
         var item = selected as SchemaDifference;
         SourceDefinition.Text = item?.SourceDefinition ?? string.Empty;
         TargetDefinition.Text = item?.TargetDefinition ?? string.Empty;
+        DependencyStatus.Text = item is { BlockingDependencies.Count: > 0 }
+            ? T("SchemaDependencyDetails", string.Join(", ", item.BlockingDependencies.Select(
+                dependency => $"{T($"SchemaObject{dependency.Object}")} {dependency.Name}")))
+            : null;
+        DependencyStatus.IsVisible = DependencyStatus.Text is not null;
+        ToolTip.SetTip(DependencyStatus, DependencyStatus.Text);
     }
+
+    private static string DifferenceStatus(SchemaDifference item) =>
+        T(item.BlockingDependencies.Count > 0 ? "SchemaDependencyPending" :
+            item.Sql is null ? "SchemaManual" : "SchemaSqlAvailable");
 
     private void ResetResult()
     {

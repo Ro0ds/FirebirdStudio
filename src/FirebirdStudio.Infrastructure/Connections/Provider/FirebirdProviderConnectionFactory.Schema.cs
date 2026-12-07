@@ -139,21 +139,35 @@ internal sealed partial class FirebirdProviderConnectionFactory
             }).ConfigureAwait(false);
 
             const string dependenciesSql = """
-                SELECT DISTINCT d.RDB$DEPENDENT_NAME, d.RDB$DEPENDED_ON_NAME
+                SELECT DISTINCT d.RDB$DEPENDENT_NAME, d.RDB$DEPENDED_ON_NAME, d.RDB$DEPENDED_ON_TYPE
                 FROM RDB$DEPENDENCIES d
-                JOIN RDB$RELATIONS r ON r.RDB$RELATION_NAME = d.RDB$DEPENDED_ON_NAME
-                WHERE d.RDB$DEPENDENT_TYPE = 1 AND d.RDB$DEPENDED_ON_TYPE IN (0, 1)
-                  AND COALESCE(r.RDB$SYSTEM_FLAG, 0) = 0
+                WHERE d.RDB$DEPENDENT_TYPE = 1 AND d.RDB$DEPENDED_ON_TYPE IN (0, 1, 5)
+                ORDER BY 1, 2, 3
                 """;
+            var requiredProcedures = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             await ReadAsync(dependenciesSql, row =>
             {
-                if (relations.TryGetValue(ReadName(row, 0)!, out var view) && view.IsView)
-                    ((List<string>)view.Dependencies).Add(ReadName(row, 1)!);
+                if (!relations.TryGetValue(ReadName(row, 0)!, out var view) || !view.IsView)
+                    return Task.CompletedTask;
+                var dependency = ReadName(row, 1)!;
+                if (Number(row, 2) == 5)
+                {
+                    if (!requiredProcedures.TryGetValue(view.Name, out var procedures))
+                        requiredProcedures.Add(view.Name, procedures = []);
+                    procedures.Add(FirebirdDdlPreview.QuoteIdentifier(dependency));
+                }
+                else if (relations.ContainsKey(dependency))
+                    ((List<string>)view.Dependencies).Add(dependency);
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
 
             var otherObjects = await ReadOtherSchemaObjectsAsync(ReadAsync, catalogFields, cancellationToken).ConfigureAwait(false);
-            return new DatabaseSchemaSnapshot(relations.Values.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray())
+            var snapshotRelations = relations.Values.OrderBy(item => item.Name, StringComparer.Ordinal)
+                .Select(item => requiredProcedures.TryGetValue(item.Name, out var procedures)
+                    ? item with { RequiredProcedures = procedures }
+                    : item)
+                .ToArray();
+            return new DatabaseSchemaSnapshot(snapshotRelations)
             {
                 OtherObjects = otherObjects,
                 SupportsColumnNullabilityDdl = hasIdentity

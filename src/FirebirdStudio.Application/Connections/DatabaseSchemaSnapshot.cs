@@ -11,7 +11,10 @@ public sealed record DatabaseSchemaSnapshot(IReadOnlyList<SchemaRelation> Relati
 public sealed record SchemaCatalogObject(SchemaObject Kind, string Name, string Definition);
 
 public sealed record SchemaRelation(string Name, bool IsView, int RelationType, string? ViewSource,
-    IReadOnlyList<SchemaColumn> Columns, IReadOnlyList<SchemaConstraint> Constraints, IReadOnlyList<string> Dependencies);
+    IReadOnlyList<SchemaColumn> Columns, IReadOnlyList<SchemaConstraint> Constraints, IReadOnlyList<string> Dependencies)
+{
+    public IReadOnlyList<string> RequiredProcedures { get; init; } = [];
+}
 
 public sealed record SchemaColumn(string Name, string Definition, string CatalogSignature, bool CanGenerate, bool RequiresValue)
 {

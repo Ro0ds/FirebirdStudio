@@ -247,7 +247,10 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(to, "INSERT INTO EMPRESA (COD_EMP) VALUES (1)");
             await Execute(from, "CREATE VIEW Z_BASE AS SELECT ID FROM CHILD");
             await Execute(from, "CREATE VIEW A_DEPENDENT AS SELECT ID FROM Z_BASE");
-            await Execute(from, "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN R = P; SUSPEND; END");
+            const string createProcedure = "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN R = P; SUSPEND; END";
+            await Execute(from, createProcedure);
+            await Execute(from, "CREATE VIEW TRIBUTOSPAGOS AS SELECT R FROM P_SCHEMA(1)");
+            await Execute(from, "CREATE VIEW Z_TRIBUTOS_REPORT AS SELECT R FROM TRIBUTOSPAGOS");
             await Execute(from, "CREATE TRIGGER TR_SCHEMA FOR CHILD ACTIVE BEFORE INSERT POSITION 0 AS BEGIN NEW.ID = COALESCE(NEW.ID, 0); END");
             await Execute(from, "CREATE GENERATOR GEN_SCHEMA");
             await Execute(from, "CREATE EXCEPTION EX_SCHEMA 'source message'");
@@ -260,6 +263,12 @@ public sealed class FirebirdTcpIntegrationTests
             var sourceSchema = await sessions.GetSchemaSnapshotAsync(from, token);
             var targetSchema = await sessions.GetSchemaSnapshotAsync(to, token);
             var comparison = FirebirdSchemaComparison.Compare(sourceSchema, targetSchema);
+            var view = Assert.Single(comparison.Differences, item => item.Name == "TRIBUTOSPAGOS");
+            Assert.Equal(new SchemaDependency(SchemaObject.Procedure, "\"P_SCHEMA\""), Assert.Single(view.BlockingDependencies));
+            var dependentView = Assert.Single(comparison.Differences, item => item.Name == "Z_TRIBUTOS_REPORT");
+            Assert.Equal(new SchemaDependency(SchemaObject.View, "TRIBUTOSPAGOS"), Assert.Single(dependentView.BlockingDependencies));
+            Assert.DoesNotContain("TRIBUTOSPAGOS", comparison.MigrationSql);
+            Assert.DoesNotContain("Z_TRIBUTOS_REPORT", comparison.MigrationSql);
             Assert.Contains("ADD \"An extra\"", comparison.MigrationSql);
             Assert.Contains("ADD CONSTRAINT \"FK_PARENT\"", comparison.MigrationSql);
             Assert.Contains("ADD CONSTRAINT \"CK_CHILD\"", comparison.MigrationSql);
@@ -295,7 +304,15 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Equal(SchemaChange.Different, exception.Change);
             Assert.Equal("target message", exception.TargetDefinition);
             Assert.Contains("(\"LABEL\", \"ID\")", Assert.Single(remaining, item => item.Object == SchemaObject.Index).SourceDefinition);
-            Assert.Equal(targetSchema.SupportsColumnNullabilityDdl ? 6 : 7, remaining.Count);
+            Assert.Equal(targetSchema.SupportsColumnNullabilityDdl ? 8 : 9, remaining.Count);
+
+            await Execute(to, createProcedure);
+            var unblocked = FirebirdSchemaComparison.Compare(sourceSchema, await sessions.GetSchemaSnapshotAsync(to, token));
+            Assert.Contains("CREATE OR ALTER VIEW \"TRIBUTOSPAGOS\"", unblocked.MigrationSql);
+            Assert.Contains("CREATE OR ALTER VIEW \"Z_TRIBUTOS_REPORT\"", unblocked.MigrationSql);
+            await FirebirdSchemaComparison.ApplyAsync(sessions, to, unblocked.MigrationSql, token);
+            Assert.DoesNotContain(FirebirdSchemaComparison.Compare(sourceSchema, await sessions.GetSchemaSnapshotAsync(to, token))
+                .Differences, item => item.Object == SchemaObject.View);
         }
         finally
         {

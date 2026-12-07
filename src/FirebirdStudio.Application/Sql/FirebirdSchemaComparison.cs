@@ -7,7 +7,12 @@ public enum SchemaChange { Missing, Different, TargetOnly, KindConflict }
 public enum SchemaObject { Table, View, Column, Constraint, Procedure, Trigger, Generator, Exception, Index }
 
 public sealed record SchemaDifference(SchemaChange Change, SchemaObject Object, string Name,
-    string? SourceDefinition, string? TargetDefinition, string? Sql = null, string? TableName = null);
+    string? SourceDefinition, string? TargetDefinition, string? Sql = null, string? TableName = null)
+{
+    public IReadOnlyList<SchemaDependency> BlockingDependencies { get; init; } = [];
+}
+
+public sealed record SchemaDependency(SchemaObject Object, string Name);
 
 public sealed record SchemaComparisonResult(IReadOnlyList<SchemaDifference> Differences, string MigrationSql);
 
@@ -117,12 +122,14 @@ public static class FirebirdSchemaComparison
                 $"{QuoteIdentifier(table.Name)}.{QuoteIdentifier(key.Name)}", DescribeKey(key), null, sql, table.Name));
         }
 
-        // A view is generated only after its relation dependencies are present or generated.
+        // Procedures must already be present. Relation dependencies may be generated in this migration.
+        var targetProcedures = target.OtherObjects.Where(item => item.Kind == SchemaObject.Procedure)
+            .Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
         var pendingNames = pendingViews.Select(item => item.View.Name).ToHashSet(StringComparer.Ordinal);
         while (pendingViews.Count > 0)
         {
-            var index = pendingViews.FindIndex(item => item.View.Dependencies.All(
-                dependency => availableRelations.Contains(dependency) && !pendingNames.Contains(dependency)));
+            var index = pendingViews.FindIndex(item => item.View.RequiredProcedures.All(targetProcedures.Contains) &&
+                item.View.Dependencies.All(IsAvailableRelation));
             if (index < 0)
                 break;
 
@@ -135,10 +142,20 @@ public static class FirebirdSchemaComparison
             pendingViews.RemoveAt(index);
             if (sql is not null)
                 availableRelations.Add(view.Name);
+            else
+                availableRelations.Remove(view.Name);
         }
         foreach (var (view, existing) in pendingViews)
             differences.Add(new(existing is null ? SchemaChange.Missing : SchemaChange.Different, SchemaObject.View,
-                view.Name, ViewDefinition(view), existing is null ? null : ViewDefinition(existing)));
+                view.Name, ViewDefinition(view), existing is null ? null : ViewDefinition(existing))
+            {
+                BlockingDependencies = view.RequiredProcedures.Where(name => !targetProcedures.Contains(name))
+                    .Select(name => new SchemaDependency(SchemaObject.Procedure, name))
+                    .Concat(view.Dependencies.Where(name => !IsAvailableRelation(name))
+                        .Select(name => new SchemaDependency(sourceByName.GetValueOrDefault(name)?.IsView == true
+                            ? SchemaObject.View : SchemaObject.Table, name)))
+                    .ToArray()
+            });
 
         foreach (var extra in target.Relations.Where(item => !sourceByName.ContainsKey(item.Name))
                      .OrderBy(item => item.Name, StringComparer.Ordinal))
@@ -147,6 +164,8 @@ public static class FirebirdSchemaComparison
 
         CompareCatalogObjects(source.OtherObjects, target.OtherObjects, differences);
         return new SchemaComparisonResult(differences, string.Join("\n\n", differences.Select(item => item.Sql).OfType<string>()));
+
+        bool IsAvailableRelation(string name) => availableRelations.Contains(name) && !pendingNames.Contains(name);
 
         bool HasAvailableConstraintName(SchemaConstraint key) => HasGeneratedName(key) ||
             !occupiedConstraintNames.Contains(key.Name);

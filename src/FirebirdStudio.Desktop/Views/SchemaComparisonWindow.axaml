@@ -38,11 +38,13 @@
       </Border>
       <TabControl Grid.Column="1">
         <TabItem Header="{loc:StudioText SchemaDefinitions}">
-          <Grid RowDefinitions="Auto,*,Auto,*" RowSpacing="6" Margin="8">
-            <TextBlock Text="{loc:StudioText SchemaSource}" Classes="panel-title" />
-            <edit:TextEditor Grid.Row="1" x:Name="SourceDefinition" IsReadOnly="True" WordWrap="True" />
-            <TextBlock Grid.Row="2" Text="{loc:StudioText SchemaTarget}" Classes="panel-title" />
-            <edit:TextEditor Grid.Row="3" x:Name="TargetDefinition" IsReadOnly="True" WordWrap="True" />
+          <Grid RowDefinitions="Auto,Auto,*,Auto,*" RowSpacing="6" Margin="8">
+            <TextBlock x:Name="DependencyStatus" Classes="information" TextWrapping="Wrap" MaxLines="4"
+                       TextTrimming="CharacterEllipsis" IsVisible="False" />
+            <TextBlock Grid.Row="1" Text="{loc:StudioText SchemaSource}" Classes="panel-title" />
+            <edit:TextEditor Grid.Row="2" x:Name="SourceDefinition" IsReadOnly="True" WordWrap="True" />
+            <TextBlock Grid.Row="3" Text="{loc:StudioText SchemaTarget}" Classes="panel-title" />
+            <edit:TextEditor Grid.Row="4" x:Name="TargetDefinition" IsReadOnly="True" WordWrap="True" />
           </Grid>
         </TabItem>
         <TabItem Header="{loc:StudioText SchemaMigrationSql}">
