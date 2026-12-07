@@ -242,6 +242,9 @@ public sealed class FirebirdTcpIntegrationTests
                 """);
             await Execute(from, "CREATE TABLE EXISTING (ID INTEGER, \"An extra\" INTEGER)");
             await Execute(to, "CREATE TABLE EXISTING (ID INTEGER, KEEP_ME INTEGER)");
+            await Execute(from, "CREATE TABLE EMPRESA (COD_EMP INTEGER NOT NULL)");
+            await Execute(to, "CREATE TABLE EMPRESA (COD_EMP INTEGER)");
+            await Execute(to, "INSERT INTO EMPRESA (COD_EMP) VALUES (1)");
             await Execute(from, "CREATE VIEW Z_BASE AS SELECT ID FROM CHILD");
             await Execute(from, "CREATE VIEW A_DEPENDENT AS SELECT ID FROM Z_BASE");
             await Execute(from, "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN R = P; SUSPEND; END");
@@ -262,15 +265,26 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("ADD CONSTRAINT \"CK_CHILD\"", comparison.MigrationSql);
             Assert.Contains("DEFAULT 'ok'", comparison.MigrationSql);
             Assert.DoesNotContain("DROP", comparison.MigrationSql);
-            await Assert.ThrowsAnyAsync<Exception>(() => FirebirdSchemaComparison.ApplyAsync(sessions, to,
-                "CREATE TABLE ROLLBACK_TEST (ID INTEGER); ALTER TABLE NO_SUCH_TABLE ADD ID INTEGER;", token));
+            const string nullabilityDdl = "ALTER TABLE \"EMPRESA\" ALTER COLUMN \"COD_EMP\" SET NOT NULL;";
+            if (targetSchema.SupportsColumnNullabilityDdl)
+            {
+                Assert.Contains(nullabilityDdl, comparison.MigrationSql);
+                Assert.True(comparison.MigrationSql.IndexOf(nullabilityDdl, StringComparison.Ordinal) <
+                    comparison.MigrationSql.IndexOf("CREATE OR ALTER VIEW", StringComparison.Ordinal));
+            }
+            else
+                Assert.DoesNotContain(nullabilityDdl, comparison.MigrationSql);
+            var failure = await Assert.ThrowsAsync<SchemaMigrationException>(() => FirebirdSchemaComparison.ApplyAsync(sessions, to,
+                "CREATE TABLE ROLLBACK_TEST (ID INTEGER);\nALTER TABLE NO_SUCH_TABLE ADD ID INTEGER;", token));
+            Assert.Equal(2, failure.Command.Line);
+            Assert.Contains("NO_SUCH_TABLE", failure.Command.Sql);
             Assert.DoesNotContain((await sessions.GetSchemaSnapshotAsync(to, token)).Relations,
                 relation => relation.Name == "ROLLBACK_TEST");
             await FirebirdSchemaComparison.ApplyAsync(sessions, to, comparison.MigrationSql, token);
 
             var migrated = await sessions.GetSchemaSnapshotAsync(to, token);
             var remaining = FirebirdSchemaComparison.Compare(sourceSchema, migrated).Differences;
-            var extra = Assert.Single(remaining, item => item.Object == SchemaObject.Column);
+            var extra = Assert.Single(remaining, item => item.Object == SchemaObject.Column && item.TableName == "EXISTING");
             Assert.Equal(SchemaChange.TargetOnly, extra.Change);
             Assert.Contains("KEEP_ME", extra.Name);
             Assert.Equal("EXISTING", extra.TableName);
@@ -281,7 +295,7 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Equal(SchemaChange.Different, exception.Change);
             Assert.Equal("target message", exception.TargetDefinition);
             Assert.Contains("(\"LABEL\", \"ID\")", Assert.Single(remaining, item => item.Object == SchemaObject.Index).SourceDefinition);
-            Assert.Equal(6, remaining.Count);
+            Assert.Equal(targetSchema.SupportsColumnNullabilityDdl ? 6 : 7, remaining.Count);
         }
         finally
         {

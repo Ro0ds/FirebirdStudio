@@ -98,6 +98,7 @@ internal sealed partial class SchemaComparisonWindow : Window
 
     private void ResetResult()
     {
+        ToolTip.SetTip(ResultStatus, null);
         DifferenceList.SelectedIndex = -1;
         DifferenceList.ItemsSource = null;
         DifferenceTree.SelectedItem = null;
@@ -211,9 +212,19 @@ internal sealed partial class SchemaComparisonWindow : Window
                 return;
 
             ResultStatus.Text = T("SchemaApplying", target.ProfileName);
+            ToolTip.SetTip(ResultStatus, null);
             await Task.Run(() => FirebirdSchemaComparison.ApplyAsync(_sessions, target, sql, CancellationToken.None));
             _appliedTargets.Add(target.ProfileId);
             applied = true;
+        }
+        catch (SchemaMigrationException exception)
+        {
+            ResultStatus.Text = T("SchemaApplyFailedAtLine", exception.Command.Line, exception.Message);
+            ToolTip.SetTip(ResultStatus, exception.Command.Sql);
+        }
+        catch (FirebirdSqlScriptParseException exception)
+        {
+            ResultStatus.Text = T("SchemaApplyFailedAtLine", exception.Line, exception.Message);
         }
         catch (Exception exception)
         {

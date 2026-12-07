@@ -48,7 +48,7 @@ internal sealed partial class FirebirdProviderConnectionFactory
                        f.RDB$CHARACTER_LENGTH, f.RDB$FIELD_PRECISION, cs.RDB$CHARACTER_SET_NAME,
                        co.RDB$COLLATION_NAME, COALESCE(rf.RDB$NULL_FLAG, f.RDB$NULL_FLAG, 0),
                        rf.RDB$DEFAULT_SOURCE, f.RDB$DEFAULT_SOURCE, f.RDB$COMPUTED_SOURCE, f.RDB$DIMENSIONS,
-                       {identityFields}
+                       {identityFields}, rf.RDB$NULL_FLAG, f.RDB$NULL_FLAG
                 FROM RDB$RELATIONS r JOIN RDB$RELATION_FIELDS rf ON rf.RDB$RELATION_NAME = r.RDB$RELATION_NAME
                 JOIN RDB$FIELDS f ON f.RDB$FIELD_NAME = rf.RDB$FIELD_SOURCE
                 LEFT JOIN RDB$CHARACTER_SETS cs ON cs.RDB$CHARACTER_SET_ID = f.RDB$CHARACTER_SET_ID
@@ -72,6 +72,8 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 var charset = ReadName(row, 9);
                 var collation = ReadName(row, 10);
                 var notNull = Number(row, 11) == 1;
+                var columnNotNull = Number(row, 18) == 1;
+                var domainNotNull = Number(row, 19) == 1;
                 var defaultSource = await ReadSchemaSourceAsync(row, 12, cancellationToken).ConfigureAwait(false)
                     ?? await ReadSchemaSourceAsync(row, 13, cancellationToken).ConfigureAwait(false);
                 var computed = await ReadSchemaSourceAsync(row, 14, cancellationToken).ConfigureAwait(false);
@@ -93,11 +95,11 @@ internal sealed partial class FirebirdProviderConnectionFactory
                     (typeCode != 261 || subtype is 0 or 1) && !type.StartsWith("TYPE ", StringComparison.Ordinal);
                 var signature = JsonSerializer.Serialize(new
                 {
-                    Domain = domain, Type = type, Charset = charset, Collation = collation, NotNull = notNull,
+                    Domain = domain, Type = type, Charset = charset, Collation = collation, DomainNotNull = domainNotNull,
                     Default = defaultSource, Computed = computed, Dimensions = dimensions, Identity = identity
                 });
                 ((List<SchemaColumn>)relation.Columns).Add(new SchemaColumn(ReadName(row, 1)!, definition,
-                    signature, supported, notNull && defaultSource is null));
+                    signature, supported, notNull && defaultSource is null) { ColumnNotNull = columnNotNull });
             }).ConfigureAwait(false);
 
             const string constraintsSql = """
@@ -153,7 +155,8 @@ internal sealed partial class FirebirdProviderConnectionFactory
             var otherObjects = await ReadOtherSchemaObjectsAsync(ReadAsync, catalogFields, cancellationToken).ConfigureAwait(false);
             return new DatabaseSchemaSnapshot(relations.Values.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray())
             {
-                OtherObjects = otherObjects
+                OtherObjects = otherObjects,
+                SupportsColumnNullabilityDdl = hasIdentity
             };
 
             async Task ReadAsync(string sql, Func<DbDataReader, Task> readRow)

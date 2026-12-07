@@ -11,9 +11,14 @@ public sealed record SchemaDifference(SchemaChange Change, SchemaObject Object, 
 
 public sealed record SchemaComparisonResult(IReadOnlyList<SchemaDifference> Differences, string MigrationSql);
 
+public sealed class SchemaMigrationException(SqlScriptCommand command, Exception cause) : Exception(cause.Message, cause)
+{
+    public SqlScriptCommand Command { get; } = command;
+}
+
 public static class FirebirdSchemaComparison
 {
-    public static Task ApplyAsync(IFirebirdSessionManager sessions, ConnectionSessionInfo target,
+    public static async Task ApplyAsync(IFirebirdSessionManager sessions, ConnectionSessionInfo target,
         string migrationSql, CancellationToken cancellationToken)
     {
         var statements = FirebirdSqlScriptParser.Parse(migrationSql);
@@ -23,7 +28,20 @@ public static class FirebirdSchemaComparison
         var commands = statements.Select(item => new SqlScriptCommand(item.Sql, item.Line, null)).ToList();
         // An explicit final commit makes the script runner use one transaction for all DDL.
         commands.Add(new SqlScriptCommand(string.Empty, statements[^1].Line, null, SqlScriptTransactionControl.Commit));
-        return sessions.ExecuteScriptAsync(target, commands, (_, _) => Task.CompletedTask, cancellationToken);
+        SqlScriptCommand? current = null;
+        try
+        {
+            await sessions.ExecuteScriptAsync(target, commands, (index, result) =>
+            {
+                current = result is null ? commands[index] : null;
+                return Task.CompletedTask;
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (current is { Control: SqlScriptTransactionControl.None } &&
+            exception is not OperationCanceledException)
+        {
+            throw new SchemaMigrationException(current, exception);
+        }
     }
 
     public static SchemaComparisonResult Compare(DatabaseSchemaSnapshot source, DatabaseSchemaSnapshot target)
@@ -77,7 +95,7 @@ public static class FirebirdSchemaComparison
             {
                 if (relation.RelationType != existing.RelationType)
                     differences.Add(new(SchemaChange.Different, kind, relation.Name, Describe(relation), Describe(existing)));
-                CompareColumns(relation, existing, differences);
+                CompareColumns(relation, existing, target.SupportsColumnNullabilityDdl, differences);
                 CompareConstraints(relation, existing, differences);
             }
         }
@@ -160,7 +178,8 @@ public static class FirebirdSchemaComparison
             differences.Add(new(SchemaChange.TargetOnly, item.Kind, item.Name, null, item.Definition));
     }
 
-    private static void CompareColumns(SchemaRelation source, SchemaRelation target, List<SchemaDifference> differences)
+    private static void CompareColumns(SchemaRelation source, SchemaRelation target, bool supportsNullabilityDdl,
+        List<SchemaDifference> differences)
     {
         var targetColumns = target.Columns.ToDictionary(item => item.Name, StringComparer.Ordinal);
         var sourceColumns = source.Columns.Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
@@ -180,8 +199,18 @@ public static class FirebirdSchemaComparison
                     ? $"ALTER TABLE {QuoteIdentifier(source.Name)} ADD {QuoteIdentifier(column.Name)} {column.Definition};" : null;
                 differences.Add(new(SchemaChange.Missing, SchemaObject.Column, name, ColumnDetails(column), null, sql, source.Name));
             }
-            else if (column.CatalogSignature != existing.CatalogSignature)
-                differences.Add(new(SchemaChange.Different, SchemaObject.Column, name, ColumnDetails(column), ColumnDetails(existing), TableName: source.Name));
+            else if (column.CatalogSignature != existing.CatalogSignature || column.ColumnNotNull != existing.ColumnNotNull)
+            {
+                var sameDefinition = column.CatalogSignature == existing.CatalogSignature;
+                var primaryKey = target.Constraints.Any(key => key.Type == "PRIMARY KEY" && key.Columns.Contains(column.Name));
+                var sql = supportsNullabilityDdl && sameDefinition && source.RelationType == 0 && target.RelationType == 0 &&
+                          column.CanGenerate && existing.CanGenerate && (column.ColumnNotNull || !primaryKey)
+                    ? $"ALTER TABLE {QuoteIdentifier(source.Name)} ALTER COLUMN {QuoteIdentifier(column.Name)} " +
+                      (column.ColumnNotNull ? "SET NOT NULL;" : "DROP NOT NULL;")
+                    : null;
+                differences.Add(new(SchemaChange.Different, SchemaObject.Column, name, ColumnDetails(column),
+                    ColumnDetails(existing), sql, source.Name));
+            }
         }
         foreach (var extra in target.Columns.Where(item => !sourceColumns.Contains(item.Name)))
             differences.Add(new(SchemaChange.TargetOnly, SchemaObject.Column,
