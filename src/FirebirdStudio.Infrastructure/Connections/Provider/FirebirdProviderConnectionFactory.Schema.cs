@@ -29,12 +29,18 @@ internal sealed partial class FirebirdProviderConnectionFactory
             }).ConfigureAwait(false);
 
             // Detection by catalog shape also works for databases restored from an older ODS.
-            const string identitySupportSql = """
-                SELECT COUNT(*) FROM RDB$RELATION_FIELDS
-                WHERE RDB$RELATION_NAME = 'RDB$RELATION_FIELDS' AND RDB$FIELD_NAME = 'RDB$IDENTITY_TYPE'
+            const string catalogShapeSql = """
+                SELECT RDB$RELATION_NAME, RDB$FIELD_NAME FROM RDB$RELATION_FIELDS
+                WHERE RDB$RELATION_NAME IN ('RDB$RELATION_FIELDS', 'RDB$PROCEDURES', 'RDB$PROCEDURE_PARAMETERS',
+                    'RDB$GENERATORS', 'RDB$INDICES', 'RDB$TRIGGERS')
                 """;
-            await using var identityCommand = CreateCommand(identitySupportSql, transaction);
-            var hasIdentity = Convert.ToInt64(await identityCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) > 0;
+            var catalogFields = new HashSet<(string Relation, string Field)>();
+            await ReadAsync(catalogShapeSql, row =>
+            {
+                catalogFields.Add((ReadName(row, 0)!, ReadName(row, 1)!));
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+            var hasIdentity = catalogFields.Contains(("RDB$RELATION_FIELDS", "RDB$IDENTITY_TYPE"));
             var identityFields = hasIdentity ? "rf.RDB$IDENTITY_TYPE, rf.RDB$GENERATOR_NAME" : "NULL, NULL";
             var columnSql = $"""
                 SELECT r.RDB$RELATION_NAME, rf.RDB$FIELD_NAME, f.RDB$FIELD_NAME,
@@ -144,7 +150,11 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
 
-            return new DatabaseSchemaSnapshot(relations.Values.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray());
+            var otherObjects = await ReadOtherSchemaObjectsAsync(ReadAsync, catalogFields, cancellationToken).ConfigureAwait(false);
+            return new DatabaseSchemaSnapshot(relations.Values.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray())
+            {
+                OtherObjects = otherObjects
+            };
 
             async Task ReadAsync(string sql, Func<DbDataReader, Task> readRow)
             {

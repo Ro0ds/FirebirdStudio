@@ -244,6 +244,15 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(to, "CREATE TABLE EXISTING (ID INTEGER, KEEP_ME INTEGER)");
             await Execute(from, "CREATE VIEW Z_BASE AS SELECT ID FROM CHILD");
             await Execute(from, "CREATE VIEW A_DEPENDENT AS SELECT ID FROM Z_BASE");
+            await Execute(from, "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN R = P; SUSPEND; END");
+            await Execute(from, "CREATE TRIGGER TR_SCHEMA FOR CHILD ACTIVE BEFORE INSERT POSITION 0 AS BEGIN NEW.ID = COALESCE(NEW.ID, 0); END");
+            await Execute(from, "CREATE GENERATOR GEN_SCHEMA");
+            await Execute(from, "CREATE EXCEPTION EX_SCHEMA 'source message'");
+            await Execute(to, "CREATE EXCEPTION EX_SCHEMA 'target message'");
+            await Execute(from, "CREATE DESCENDING INDEX IX_SCHEMA ON CHILD (LABEL, ID)");
+            await Execute(from, "CREATE GENERATOR GEN_SHARED");
+            await Execute(to, "CREATE GENERATOR GEN_SHARED");
+            await Execute(to, "SET GENERATOR GEN_SHARED TO 42");
 
             var sourceSchema = await sessions.GetSchemaSnapshotAsync(from, token);
             var targetSchema = await sessions.GetSchemaSnapshotAsync(to, token);
@@ -261,9 +270,18 @@ public sealed class FirebirdTcpIntegrationTests
 
             var migrated = await sessions.GetSchemaSnapshotAsync(to, token);
             var remaining = FirebirdSchemaComparison.Compare(sourceSchema, migrated).Differences;
-            var extra = Assert.Single(remaining);
+            var extra = Assert.Single(remaining, item => item.Object == SchemaObject.Column);
             Assert.Equal(SchemaChange.TargetOnly, extra.Change);
             Assert.Contains("KEEP_ME", extra.Name);
+            Assert.Equal("EXISTING", extra.TableName);
+            Assert.Contains("IN \"P\" INTEGER", Assert.Single(remaining, item => item.Object == SchemaObject.Procedure).SourceDefinition);
+            Assert.Equal("TR_SCHEMA", Assert.Single(remaining, item => item.Object == SchemaObject.Trigger).Name);
+            Assert.Equal("GEN_SCHEMA", Assert.Single(remaining, item => item.Object == SchemaObject.Generator).Name);
+            var exception = Assert.Single(remaining, item => item.Object == SchemaObject.Exception);
+            Assert.Equal(SchemaChange.Different, exception.Change);
+            Assert.Equal("target message", exception.TargetDefinition);
+            Assert.Contains("(\"LABEL\", \"ID\")", Assert.Single(remaining, item => item.Object == SchemaObject.Index).SourceDefinition);
+            Assert.Equal(6, remaining.Count);
         }
         finally
         {

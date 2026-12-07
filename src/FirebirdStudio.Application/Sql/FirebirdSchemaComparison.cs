@@ -4,10 +4,10 @@ using static FirebirdStudio.Application.Sql.FirebirdDdlPreview;
 namespace FirebirdStudio.Application.Sql;
 
 public enum SchemaChange { Missing, Different, TargetOnly, KindConflict }
-public enum SchemaObject { Table, View, Column, Constraint }
+public enum SchemaObject { Table, View, Column, Constraint, Procedure, Trigger, Generator, Exception, Index }
 
 public sealed record SchemaDifference(SchemaChange Change, SchemaObject Object, string Name,
-    string? SourceDefinition, string? TargetDefinition, string? Sql = null);
+    string? SourceDefinition, string? TargetDefinition, string? Sql = null, string? TableName = null);
 
 public sealed record SchemaComparisonResult(IReadOnlyList<SchemaDifference> Differences, string MigrationSql);
 
@@ -96,7 +96,7 @@ public static class FirebirdSchemaComparison
             if (sql is not null && !HasGeneratedName(key))
                 occupiedConstraintNames.Add(key.Name);
             differences.Add(new(SchemaChange.Missing, SchemaObject.Constraint,
-                $"{QuoteIdentifier(table.Name)}.{QuoteIdentifier(key.Name)}", DescribeKey(key), null, sql));
+                $"{QuoteIdentifier(table.Name)}.{QuoteIdentifier(key.Name)}", DescribeKey(key), null, sql, table.Name));
         }
 
         // A view is generated only after its relation dependencies are present or generated.
@@ -127,6 +127,7 @@ public static class FirebirdSchemaComparison
             differences.Add(new(SchemaChange.TargetOnly, extra.IsView ? SchemaObject.View : SchemaObject.Table,
                 extra.Name, null, Describe(extra)));
 
+        CompareCatalogObjects(source.OtherObjects, target.OtherObjects, differences);
         return new SchemaComparisonResult(differences, string.Join("\n\n", differences.Select(item => item.Sql).OfType<string>()));
 
         bool HasAvailableConstraintName(SchemaConstraint key) => HasGeneratedName(key) ||
@@ -142,6 +143,21 @@ public static class FirebirdSchemaComparison
             return reference.Constraints.Any(candidate => candidate.Type is "PRIMARY KEY" or "UNIQUE" &&
                 candidate.Columns.SequenceEqual(key.ReferenceColumns));
         }
+    }
+
+    private static void CompareCatalogObjects(IReadOnlyList<SchemaCatalogObject> source,
+        IReadOnlyList<SchemaCatalogObject> target, List<SchemaDifference> differences)
+    {
+        var remaining = target.ToDictionary(item => (item.Kind, item.Name));
+        foreach (var item in source)
+        {
+            if (!remaining.Remove((item.Kind, item.Name), out var existing))
+                differences.Add(new(SchemaChange.Missing, item.Kind, item.Name, item.Definition, null));
+            else if (item.Definition != existing.Definition)
+                differences.Add(new(SchemaChange.Different, item.Kind, item.Name, item.Definition, existing.Definition));
+        }
+        foreach (var item in remaining.Values)
+            differences.Add(new(SchemaChange.TargetOnly, item.Kind, item.Name, null, item.Definition));
     }
 
     private static void CompareColumns(SchemaRelation source, SchemaRelation target, List<SchemaDifference> differences)
@@ -162,14 +178,14 @@ public static class FirebirdSchemaComparison
             {
                 var sql = source.RelationType == 0 && target.RelationType == 0 && column.CanGenerate && !column.RequiresValue
                     ? $"ALTER TABLE {QuoteIdentifier(source.Name)} ADD {QuoteIdentifier(column.Name)} {column.Definition};" : null;
-                differences.Add(new(SchemaChange.Missing, SchemaObject.Column, name, ColumnDetails(column), null, sql));
+                differences.Add(new(SchemaChange.Missing, SchemaObject.Column, name, ColumnDetails(column), null, sql, source.Name));
             }
             else if (column.CatalogSignature != existing.CatalogSignature)
-                differences.Add(new(SchemaChange.Different, SchemaObject.Column, name, ColumnDetails(column), ColumnDetails(existing)));
+                differences.Add(new(SchemaChange.Different, SchemaObject.Column, name, ColumnDetails(column), ColumnDetails(existing), TableName: source.Name));
         }
         foreach (var extra in target.Columns.Where(item => !sourceColumns.Contains(item.Name)))
             differences.Add(new(SchemaChange.TargetOnly, SchemaObject.Column,
-                $"{QuoteIdentifier(target.Name)}.{QuoteIdentifier(extra.Name)}", null, ColumnDetails(extra)));
+                $"{QuoteIdentifier(target.Name)}.{QuoteIdentifier(extra.Name)}", null, ColumnDetails(extra), TableName: target.Name));
     }
 
     private static void CompareConstraints(SchemaRelation source, SchemaRelation target, List<SchemaDifference> differences)
@@ -189,13 +205,13 @@ public static class FirebirdSchemaComparison
                 }
             }
             if (!targetKeys.Remove(key.Name, out var existing))
-                differences.Add(new(SchemaChange.Missing, SchemaObject.Constraint, name, DescribeKey(key), null));
+                differences.Add(new(SchemaChange.Missing, SchemaObject.Constraint, name, DescribeKey(key), null, TableName: source.Name));
             else if (DescribeKey(key) != DescribeKey(existing))
-                differences.Add(new(SchemaChange.Different, SchemaObject.Constraint, name, DescribeKey(key), DescribeKey(existing)));
+                differences.Add(new(SchemaChange.Different, SchemaObject.Constraint, name, DescribeKey(key), DescribeKey(existing), TableName: source.Name));
         }
         foreach (var extra in targetKeys.Values)
             differences.Add(new(SchemaChange.TargetOnly, SchemaObject.Constraint,
-                $"{QuoteIdentifier(target.Name)}.{QuoteIdentifier(extra.Name)}", null, DescribeKey(extra)));
+                $"{QuoteIdentifier(target.Name)}.{QuoteIdentifier(extra.Name)}", null, DescribeKey(extra), TableName: target.Name));
     }
 
     private static string? GenerateKey(SchemaConstraint key) =>

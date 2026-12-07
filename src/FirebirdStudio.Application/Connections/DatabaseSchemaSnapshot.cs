@@ -1,6 +1,13 @@
+using FirebirdStudio.Application.Sql;
+
 namespace FirebirdStudio.Application.Connections;
 
-public sealed record DatabaseSchemaSnapshot(IReadOnlyList<SchemaRelation> Relations);
+public sealed record DatabaseSchemaSnapshot(IReadOnlyList<SchemaRelation> Relations)
+{
+    public IReadOnlyList<SchemaCatalogObject> OtherObjects { get; init; } = [];
+}
+
+public sealed record SchemaCatalogObject(SchemaObject Kind, string Name, string Definition);
 
 public sealed record SchemaRelation(string Name, bool IsView, int RelationType, string? ViewSource,
     IReadOnlyList<SchemaColumn> Columns, IReadOnlyList<SchemaConstraint> Constraints, IReadOnlyList<string> Dependencies);

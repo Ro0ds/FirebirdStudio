@@ -576,7 +576,14 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="SchemaSource" xml:space="preserve"><value>Origem</value></data>
   <data name="SchemaTarget" xml:space="preserve"><value>Destino</value></data>
   <data name="SchemaCompare" xml:space="preserve"><value>Comparar</value></data>
-  <data name="SchemaScope" xml:space="preserve"><value>Compara tabelas, colunas, constraints e views de dois bancos conectados.</value></data>
+  <data name="SchemaScope" xml:space="preserve"><value>Compare tabelas, views, procedures, triggers, generators, exceptions e índices de dois bancos conectados.</value></data>
+  <data name="SchemaGenerators" xml:space="preserve"><value>Generators</value></data>
+  <data name="SchemaExceptions" xml:space="preserve"><value>Exceptions</value></data>
+  <data name="SchemaObjectProcedure" xml:space="preserve"><value>Procedure</value></data>
+  <data name="SchemaObjectTrigger" xml:space="preserve"><value>Trigger</value></data>
+  <data name="SchemaObjectGenerator" xml:space="preserve"><value>Generator</value></data>
+  <data name="SchemaObjectException" xml:space="preserve"><value>Exception</value></data>
+  <data name="SchemaObjectIndex" xml:space="preserve"><value>Índice</value></data>
   <data name="SchemaDefinitions" xml:space="preserve"><value>Definições</value></data>
   <data name="SchemaMigrationSql" xml:space="preserve"><value>SQL de migração</value></data>
   <data name="SchemaReviewSql" xml:space="preserve"><value>Revise o script antes de executá-lo no destino. As diferenças marcadas para revisão exigem alterações manuais.</value></data>

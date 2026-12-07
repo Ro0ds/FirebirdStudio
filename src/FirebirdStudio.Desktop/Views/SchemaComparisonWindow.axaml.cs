@@ -11,7 +11,7 @@ namespace FirebirdStudio.Desktop.Views;
 
 internal sealed partial class SchemaComparisonWindow : Window
 {
-    private sealed record DifferenceGroup(string Title, IReadOnlyList<SchemaDifference> Items);
+    private sealed record DifferenceGroup(string Title, IReadOnlyList<object> Items);
 
     private readonly IFirebirdSessionManager _sessions;
     private readonly HashSet<Guid> _appliedTargets = [];
@@ -46,7 +46,7 @@ internal sealed partial class SchemaComparisonWindow : Window
             return text;
         });
         DifferenceTree.DataTemplates.Add(new FuncTreeDataTemplate<DifferenceGroup>((group, _) =>
-            new TextBlock { Text = group?.Title, Classes = { "panel-title" } }, group => group.Items));
+            new TextBlock { Text = group?.Title, Classes = { "panel-title" } }, group => group?.Items ?? []));
         DifferenceTree.DataTemplates.Add(new FuncDataTemplate<SchemaDifference>((item, _) =>
         {
             if (item is null)
@@ -143,17 +143,7 @@ internal sealed partial class SchemaComparisonWindow : Window
                     _ => item.Object
                 })
                 .OrderBy(group => group.Key)
-                .Select(group =>
-                {
-                    var title = T(group.Key switch
-                    {
-                        SchemaObject.Table => "Tables",
-                        SchemaObject.View => "Views",
-                        _ => $"SchemaObject{group.Key}"
-                    });
-                    var items = group.ToArray();
-                    return new DifferenceGroup(T("SchemaGroupCount", title, items.Length), items);
-                })
+                .Select(CreateDifferenceGroup)
                 .ToArray();
             MigrationSql.Text = result.MigrationSql;
             CopyButton.IsEnabled = result.MigrationSql.Length > 0;
@@ -176,6 +166,30 @@ internal sealed partial class SchemaComparisonWindow : Window
                 CompareButton.IsEnabled = HasPair;
             }
         }
+    }
+
+    private static DifferenceGroup CreateDifferenceGroup(IGrouping<SchemaObject, SchemaDifference> group)
+    {
+        var title = T(group.Key switch
+        {
+            SchemaObject.Table => "Tables",
+            SchemaObject.View => "Views",
+            SchemaObject.Procedure => "Procedures",
+            SchemaObject.Trigger => "Triggers",
+            SchemaObject.Generator => "SchemaGenerators",
+            SchemaObject.Exception => "SchemaExceptions",
+            SchemaObject.Index => "Indexes",
+            _ => $"SchemaObject{group.Key}"
+        });
+        IReadOnlyList<object> items = group.Key == SchemaObject.Table
+            ? group.GroupBy(item => item.TableName ?? item.Name, StringComparer.Ordinal)
+                .OrderBy(table => table.Key, StringComparer.Ordinal)
+                .Select(table => table.Count() == 1 && table.First().Object == SchemaObject.Table
+                    ? (object)table.First()
+                    : new DifferenceGroup(T("SchemaGroupCount", table.Key, table.Count()), table.ToArray()))
+                .ToArray()
+            : group.OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
+        return new DifferenceGroup(T("SchemaGroupCount", title, items.Count), items);
     }
 
     private async Task ApplyAsync()
