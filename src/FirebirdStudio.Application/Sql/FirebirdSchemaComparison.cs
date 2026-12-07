@@ -125,10 +125,19 @@ public static class FirebirdSchemaComparison
         // Procedures must already be present. Relation dependencies may be generated in this migration.
         var targetProcedures = target.OtherObjects.Where(item => item.Kind == SchemaObject.Procedure)
             .Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
+        var missingProcedures = source.OtherObjects.Where(item => item.Kind == SchemaObject.Procedure && !targetProcedures.Contains(item.Name))
+            .Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
+        // On some databases, a selectable procedure in a view subquery is missing from the catalog dependencies.
+        var viewProcedureBlockers = pendingViews.ToDictionary(item => item.View.Name, item =>
+            item.View.RequiredProcedures.Where(name => !targetProcedures.Contains(name))
+                .Concat(item.View.ViewSource is { } sql && missingProcedures.Count > 0
+                    ? FirebirdViewDependencies.FindProcedureCalls(sql, missingProcedures)
+                    : [])
+                .Distinct(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
         var pendingNames = pendingViews.Select(item => item.View.Name).ToHashSet(StringComparer.Ordinal);
         while (pendingViews.Count > 0)
         {
-            var index = pendingViews.FindIndex(item => item.View.RequiredProcedures.All(targetProcedures.Contains) &&
+            var index = pendingViews.FindIndex(item => viewProcedureBlockers[item.View.Name].Length == 0 &&
                 item.View.Dependencies.All(IsAvailableRelation));
             if (index < 0)
                 break;
@@ -149,7 +158,7 @@ public static class FirebirdSchemaComparison
             differences.Add(new(existing is null ? SchemaChange.Missing : SchemaChange.Different, SchemaObject.View,
                 view.Name, ViewDefinition(view), existing is null ? null : ViewDefinition(existing))
             {
-                BlockingDependencies = view.RequiredProcedures.Where(name => !targetProcedures.Contains(name))
+                BlockingDependencies = viewProcedureBlockers[view.Name]
                     .Select(name => new SchemaDependency(SchemaObject.Procedure, name))
                     .Concat(view.Dependencies.Where(name => !IsAvailableRelation(name))
                         .Select(name => new SchemaDependency(sourceByName.GetValueOrDefault(name)?.IsView == true

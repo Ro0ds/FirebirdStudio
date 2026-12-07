@@ -249,7 +249,7 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(from, "CREATE VIEW A_DEPENDENT AS SELECT ID FROM Z_BASE");
             const string createProcedure = "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN R = P; SUSPEND; END";
             await Execute(from, createProcedure);
-            await Execute(from, "CREATE VIEW TRIBUTOSPAGOS AS SELECT R FROM P_SCHEMA(1)");
+            await Execute(from, "CREATE VIEW TRIBUTOSPAGOS AS SELECT (SELECT R FROM /* dependency */ P_SCHEMA(1)) AS R FROM RDB$DATABASE");
             await Execute(from, "CREATE VIEW Z_TRIBUTOS_REPORT AS SELECT R FROM TRIBUTOSPAGOS");
             await Execute(from, "CREATE TRIGGER TR_SCHEMA FOR CHILD ACTIVE BEFORE INSERT POSITION 0 AS BEGIN NEW.ID = COALESCE(NEW.ID, 0); END");
             await Execute(from, "CREATE GENERATOR GEN_SCHEMA");
@@ -269,6 +269,17 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Equal(new SchemaDependency(SchemaObject.View, "TRIBUTOSPAGOS"), Assert.Single(dependentView.BlockingDependencies));
             Assert.DoesNotContain("TRIBUTOSPAGOS", comparison.MigrationSql);
             Assert.DoesNotContain("Z_TRIBUTOS_REPORT", comparison.MigrationSql);
+            // Match databases whose dependency catalog omits the procedure used inside a scalar subquery.
+            var withoutCatalogEntry = sourceSchema with
+            {
+                Relations = sourceSchema.Relations.Select(item => item.Name == "TRIBUTOSPAGOS"
+                    ? item with { RequiredProcedures = [] }
+                    : item).ToArray()
+            };
+            var fallback = FirebirdSchemaComparison.Compare(withoutCatalogEntry, targetSchema);
+            var fallbackView = Assert.Single(fallback.Differences, item => item.Name == "TRIBUTOSPAGOS");
+            Assert.Equal(view.BlockingDependencies, fallbackView.BlockingDependencies);
+            Assert.DoesNotContain("TRIBUTOSPAGOS", fallback.MigrationSql);
             Assert.Contains("ADD \"An extra\"", comparison.MigrationSql);
             Assert.Contains("ADD CONSTRAINT \"FK_PARENT\"", comparison.MigrationSql);
             Assert.Contains("ADD CONSTRAINT \"CK_CHILD\"", comparison.MigrationSql);
