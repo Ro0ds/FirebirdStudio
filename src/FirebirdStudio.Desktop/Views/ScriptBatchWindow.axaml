@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="using:FirebirdStudio.Desktop.Services"
         x:Class="FirebirdStudio.Desktop.Views.ScriptBatchWindow"
-        Title="{loc:StudioText ExecuteScriptBatch}" Width="760" Height="500" MinWidth="600" MinHeight="360"
+        Title="{loc:StudioText ExecuteScriptBatch}" Width="720" Height="480" MinWidth="460" MinHeight="360"
         Background="{DynamicResource StudioWorkspaceBrush}" WindowStartupLocation="CenterOwner">
   <Window.Styles>
     <Style Selector="Border.batch-panel">
@@ -10,7 +10,27 @@
       <Setter Property="BorderBrush" Value="{DynamicResource StudioDividerBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="Border.batch-section">
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioDividerBrush}" />
+    </Style>
+    <Style Selector="ListBox.batch-order">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.batch-order ListBoxItem">
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioDividerBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="ListBox.batch-order ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource StudioListSelectionBrush}" />
+    </Style>
+    <Style Selector="TextBlock.batch-file">
+      <Setter Property="FontFamily" Value="{DynamicResource StudioMonospaceFont}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
   </Window.Styles>
   <Grid RowDefinitions="Auto,*,Auto">
@@ -21,23 +41,32 @@
         <TextBlock Classes="secondary" Text="{loc:StudioText ScriptBatchHint}" TextWrapping="Wrap" />
       </StackPanel>
     </Border>
-    <Grid Grid.Row="1" Margin="16,12" ColumnDefinitions="*,*" ColumnSpacing="12">
+    <Grid Grid.Row="1" Margin="16,12" RowDefinitions="*,*" RowSpacing="12">
       <Border Classes="batch-panel">
-        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
-          <TextBlock Classes="panel-title" Text="{loc:StudioText ScriptBatchOrder}" />
-          <ListBox Grid.Row="1" x:Name="OrderList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
-            <Button x:Name="MoveUpButton" Classes="action compact" Content="{loc:StudioText ScriptBatchMoveUp}" />
-            <Button x:Name="MoveDownButton" Classes="action compact" Content="{loc:StudioText ScriptBatchMoveDown}" />
-          </StackPanel>
+        <Grid RowDefinitions="Auto,*">
+          <Border Classes="batch-section" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Classes="panel-title" Text="{loc:StudioText ScriptBatchOrder}" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="MoveUpButton" Classes="action compact" Content="{loc:StudioText ScriptBatchMoveUp}" />
+                <Button x:Name="MoveDownButton" Classes="action compact" Content="{loc:StudioText ScriptBatchMoveDown}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <ListBox Grid.Row="1" x:Name="OrderList" Classes="batch-order"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
         </Grid>
       </Border>
-      <Border Grid.Column="1" Classes="batch-panel">
-        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
-          <TextBlock x:Name="DependencyHeading" Classes="panel-title" TextTrimming="CharacterEllipsis" />
-          <TextBlock Grid.Row="1" x:Name="DependencyHint" Classes="secondary" TextWrapping="Wrap" />
-          <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel x:Name="DependencyList" Spacing="4" />
+      <Border Grid.Row="1" Classes="batch-panel">
+        <Grid RowDefinitions="Auto,*">
+          <Border Classes="batch-section" BorderThickness="0,0,0,1">
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="DependencyHeading" Classes="panel-title" TextTrimming="CharacterEllipsis" />
+              <TextBlock x:Name="DependencyHint" Classes="secondary" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="DependencyList" Margin="12,4" Spacing="4" />
           </ScrollViewer>
         </Grid>
       </Border>

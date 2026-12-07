@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using static FirebirdStudio.Desktop.Services.StudioText;
 
@@ -93,7 +92,7 @@ internal sealed partial class ScriptBatchWindow : Window
 
     private static TextBlock CreateFileLabel(Entry entry, int position)
     {
-        var label = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        var label = new TextBlock { Classes = { "batch-file" } };
         UpdateFileLabel(label, entry, position);
         return label;
     }
