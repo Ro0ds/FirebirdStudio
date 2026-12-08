@@ -603,6 +603,9 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="SchemaTimeMinutes" xml:space="preserve"><value>{0} min</value></data>
   <data name="SchemaTimeHours" xml:space="preserve"><value>{0} h</value></data>
   <data name="SchemaManual" xml:space="preserve"><value>Review</value></data>
+  <data name="SchemaPreviousChange" xml:space="preserve"><value>Previous</value></data>
+  <data name="SchemaNextChange" xml:space="preserve"><value>Next</value></data>
+  <data name="SchemaChangePosition" xml:space="preserve"><value>Difference {0} of {1}</value></data>
   <data name="SchemaSqlAvailable" xml:space="preserve"><value>SQL available</value></data>
   <data name="SchemaChangeMissing" xml:space="preserve"><value>Missing in target</value></data>
   <data name="SchemaChangeDifferent" xml:space="preserve"><value>Different</value></data>

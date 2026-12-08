@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
+using AvaloniaEdit.Rendering;
 using System.Diagnostics;
 using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Application.Sql;
@@ -26,6 +27,10 @@ internal sealed partial class SchemaComparisonWindow : Window
     private bool _applying;
     private IReadOnlyList<SchemaDifference> _differences = [];
     private string _migrationText = string.Empty;
+    private readonly DefinitionChangeColorizer _sourceChanges = new();
+    private readonly DefinitionChangeColorizer _targetChanges = new();
+    private IReadOnlyList<SchemaDefinitionChange> _definitionChanges = [];
+    private int _changeIndex;
 
     internal IReadOnlySet<Guid> AppliedTargets => _appliedTargets;
 
@@ -75,6 +80,10 @@ internal sealed partial class SchemaComparisonWindow : Window
         foreach (var editor in new[] { SourceDefinition, TargetDefinition })
             editor.TextArea.TextView.LineTransformers.Insert(
                 0, new FirebirdSqlSyntaxColorizer(() => ActualThemeVariant == ThemeVariant.Dark));
+        SourceDefinition.TextArea.TextView.LineTransformers.Add(_sourceChanges);
+        TargetDefinition.TextArea.TextView.LineTransformers.Add(_targetChanges);
+        PreviousChange.Click += (_, _) => NavigateChange(_changeIndex - 1);
+        NextChange.Click += (_, _) => NavigateChange(_changeIndex + 1);
         _migrationColorizer = new FirebirdSqlSyntaxColorizer(() => ActualThemeVariant == ThemeVariant.Dark);
         MigrationSql.TextArea.TextView.LineTransformers.Insert(0, _migrationColorizer);
 
@@ -111,6 +120,19 @@ internal sealed partial class SchemaComparisonWindow : Window
         var item = selected as SchemaDifference;
         SourceDefinition.Text = item is null ? string.Empty : item.SourceDefinition ?? T("SchemaObjectAbsent");
         TargetDefinition.Text = item is null ? string.Empty : item.TargetDefinition ?? T("SchemaObjectAbsent");
+        _definitionChanges = item?.SourceDefinition is { } source && item.TargetDefinition is { } target
+            ? SchemaDefinitionDiff.Compare(source, target) : [];
+        _sourceChanges.Lines = _definitionChanges.SelectMany(change =>
+            Enumerable.Range(change.SourceStart, change.SourceCount)).ToHashSet();
+        _targetChanges.Lines = _definitionChanges.SelectMany(change =>
+            Enumerable.Range(change.TargetStart, change.TargetCount)).ToHashSet();
+        SourceDefinition.TextArea.TextView.Redraw();
+        TargetDefinition.TextArea.TextView.Redraw();
+        _changeIndex = 0;
+        PreviousChange.IsEnabled = NextChange.IsEnabled = _definitionChanges.Count > 0;
+        ChangePosition.Text = _definitionChanges.Count == 0 ? string.Empty : T("SchemaChangePosition", 1, _definitionChanges.Count);
+        if (_definitionChanges.Count > 0)
+            NavigateChange(0);
         DependencyStatus.Text = item?.ScriptIssue is { } issue
             ? T("SchemaInvalidCatalogSource", issue)
             : item is { BlockingDependencies.Count: > 0 }
@@ -118,6 +140,29 @@ internal sealed partial class SchemaComparisonWindow : Window
             : item is { Sql: null } ? T(item.Change == SchemaChange.TargetOnly ? "SchemaTargetOnlyReview" : "SchemaManualDetails") : null;
         DependencyStatus.IsVisible = DependencyStatus.Text is not null;
         ToolTip.SetTip(DependencyStatus, DependencyStatus.Text);
+    }
+
+    private void NavigateChange(int index)
+    {
+        if (_definitionChanges.Count == 0) return;
+        _changeIndex = (index + _definitionChanges.Count) % _definitionChanges.Count;
+        var change = _definitionChanges[_changeIndex];
+        SourceDefinition.ScrollToLine(Math.Clamp(change.SourceStart, 1, SourceDefinition.Document.LineCount));
+        TargetDefinition.ScrollToLine(Math.Clamp(change.TargetStart, 1, TargetDefinition.Document.LineCount));
+        ChangePosition.Text = T("SchemaChangePosition", _changeIndex + 1, _definitionChanges.Count);
+    }
+
+    private sealed class DefinitionChangeColorizer : DocumentColorizingTransformer
+    {
+        private static readonly IBrush Changed = new SolidColorBrush(Color.Parse("#806E5920"));
+        public HashSet<int> Lines { get; set; } = [];
+
+        protected override void ColorizeLine(DocumentLine line)
+        {
+            if (Lines.Contains(line.LineNumber) && line.Length > 0)
+                ChangeLinePart(line.Offset, line.EndOffset,
+                    element => element.TextRunProperties.SetBackgroundBrush(Changed));
+        }
     }
 
     private static string DescribeDependency(SchemaDependency dependency)
