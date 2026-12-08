@@ -269,9 +269,28 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(from, "CREATE GENERATOR GEN_SHARED");
             await Execute(to, "CREATE GENERATOR GEN_SHARED");
             await Execute(to, "SET GENERATOR GEN_SHARED TO 42");
+            const string optionalProcedure = """
+                CREATE PROCEDURE P_OPTIONAL (A INTEGER = NULL, B INTEGER = NULL, C INTEGER = NULL,
+                  D INTEGER = NULL, E INTEGER = NULL, F INTEGER = NULL, G INTEGER = 0)
+                AS BEGIN EXIT; END
+                """;
+            await Execute(from, optionalProcedure);
+            await Execute(to, optionalProcedure);
 
             var sourceSchema = await sessions.GetSchemaSnapshotAsync(from, token);
             var targetSchema = await sessions.GetSchemaSnapshotAsync(to, token);
+            var optional = Assert.Single(targetSchema.OtherObjects, item => item.Name == "\"P_OPTIONAL\"");
+            Assert.Equal(7, optional.InputCount);
+            Assert.Equal(0, optional.RequiredInputCount);
+            var optionalCaller = new SchemaCatalogObject(SchemaObject.Procedure, "\"P_OPTIONAL_CALL\"", "Optional call")
+            {
+                CreateSql = "CREATE PROCEDURE P_OPTIONAL_CALL AS BEGIN EXECUTE PROCEDURE P_OPTIONAL (1, 2, 3, 4, 5, 6); END"
+            };
+            var optionalComparison = FirebirdSchemaComparison.Compare(sourceSchema with
+                { OtherObjects = [.. sourceSchema.OtherObjects, optionalCaller] }, targetSchema);
+            Assert.NotNull(Assert.Single(optionalComparison.Differences, item => item.Name == optionalCaller.Name).Sql);
+            await Execute(to, optionalCaller.CreateSql!);
+            await Execute(to, "DROP PROCEDURE P_OPTIONAL_CALL");
             var incompatibleCall = new SchemaCatalogObject(SchemaObject.Procedure, "\"P_INVALID_CALL\"", "Mismatched call")
             {
                 CreateSql = "CREATE PROCEDURE P_INVALID_CALL AS BEGIN EXECUTE PROCEDURE P_SCHEMA (1, 2); END"

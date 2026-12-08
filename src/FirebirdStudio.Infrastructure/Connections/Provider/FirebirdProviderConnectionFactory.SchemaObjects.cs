@@ -32,7 +32,8 @@ internal sealed partial class FirebirdProviderConnectionFactory
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$DEFAULT_SOURCE")},
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$RELATION_NAME")},
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$FIELD_NAME")},
-                       {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$PARAMETER_MECHANISM")}
+                       {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$PARAMETER_MECHANISM")},
+                       f.RDB$DEFAULT_SOURCE
                 FROM RDB$PROCEDURE_PARAMETERS pp
                 JOIN RDB$FIELDS f ON f.RDB$FIELD_NAME = pp.RDB$FIELD_SOURCE
                 LEFT JOIN RDB$CHARACTER_SETS cs ON cs.RDB$CHARACTER_SET_ID = f.RDB$CHARACTER_SET_ID
@@ -86,6 +87,9 @@ internal sealed partial class FirebirdProviderConnectionFactory
                     ddlType += " NOT NULL";
                 }
                 var defaultSource = await ReadSchemaSourceAsync(row, 13, token).ConfigureAwait(false);
+                if (defaultSource is null && input && relation is null &&
+                    domain?.StartsWith("RDB$", StringComparison.Ordinal) == true)
+                    defaultSource = await ReadSchemaSourceAsync(row, 17, token).ConfigureAwait(false);
                 if (defaultSource is not null)
                 {
                     declaration.Append(' ').Append(defaultSource);
