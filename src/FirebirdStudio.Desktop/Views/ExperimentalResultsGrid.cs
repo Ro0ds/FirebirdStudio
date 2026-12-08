@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.VisualTree;
+using FirebirdStudio.Application.Connections;
 using static FirebirdStudio.Desktop.Services.StudioText;
 
 namespace FirebirdStudio.Desktop.Views;
@@ -44,8 +45,9 @@ internal sealed class ExperimentalResultsGrid : Grid
     public void NavigateToRow(int row) => _surface.Select(row);
     public void CopySelectedRow() => _surface.Copy();
     public void ShowRows(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows,
-        IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues = null, bool selectFirst = false) =>
-        _surface.Load(columns, rows, sortValues, selectFirst);
+        IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues = null, bool selectFirst = false,
+        IReadOnlyDictionary<(int Row, int Column), BlobCell>? blobs = null) =>
+        _surface.Load(columns, rows, sortValues, selectFirst, blobs);
     public void Clear() => ShowRows([], []);
 
     private sealed class Surface : Control
@@ -61,6 +63,7 @@ internal sealed class ExperimentalResultsGrid : Grid
         private IReadOnlyList<string> _columns = [];
         private IReadOnlyList<IReadOnlyList<string>> _rows = [];
         private IReadOnlyList<IReadOnlyList<IComparable?>>? _sortValues;
+        private IReadOnlyDictionary<(int Row, int Column), BlobCell>? _blobs;
         private double[] _widths = [];
         private double[] _starts = [0];
         private int[]? _order;
@@ -95,8 +98,10 @@ internal sealed class ExperimentalResultsGrid : Grid
         }
 
         public void Load(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows,
-            IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues, bool selectFirst)
+            IReadOnlyList<IReadOnlyList<IComparable?>>? sortValues, bool selectFirst,
+            IReadOnlyDictionary<(int Row, int Column), BlobCell>? blobs)
         {
+            _blobs = blobs;
             var sameColumns = _columns.SequenceEqual(columns);
             _columns = columns;
             _rows = rows;
@@ -150,7 +155,8 @@ internal sealed class ExperimentalResultsGrid : Grid
                         context.DrawRectangle(selection, null, new Rect(0, y, Bounds.Width, RowHeight));
                     context.DrawLine(divider, new Point(0, y + RowHeight - 1), new Point(Bounds.Width, y + RowHeight - 1));
                     for (var column = firstColumn; column <= lastColumn; column++)
-                        DrawText(context, ValueAt(row, column), _starts[column] - xOffset, y, _widths[column], RowHeight);
+                        DrawText(context, BlobAt(row, column) is null ? ValueAt(row, column) : BlobViewer.Marker,
+                            _starts[column] - xOffset, y, _widths[column], RowHeight);
                 }
             }
 
@@ -242,6 +248,7 @@ internal sealed class ExperimentalResultsGrid : Grid
         }
         private int RowAt(double y) => y < HeaderHeight ? -1 : (int)((y - HeaderHeight + Vertical.Value) / RowHeight);
         public string ValueAt(int row, int column) => _rows[_order?[row] ?? row][column];
+        private BlobCell? BlobAt(int row, int column) => _blobs?.GetValueOrDefault((_order?[row] ?? row, column));
 
         public void Sort(int column)
         {
@@ -309,7 +316,7 @@ internal sealed class ExperimentalResultsGrid : Grid
             if (Selection >= 0)
                 CopyRequested?.Invoke(_rows[_order?[Selection] ?? Selection]);
         }
-        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        protected override async void OnPointerPressed(PointerPressedEventArgs e)
         {
             base.OnPointerPressed(e);
             if (_widths.Length == 0)
@@ -336,6 +343,12 @@ internal sealed class ExperimentalResultsGrid : Grid
             {
                 Focus();
                 Select(row);
+                if (e.ClickCount == 2 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed &&
+                    point.X + Horizontal.Value < _starts[^1] && BlobAt(row, ColumnAt(point.X)) is { } blob)
+                {
+                    e.Handled = true;
+                    await BlobViewer.ShowAsync(this, blob);
+                }
             }
         }
         protected override void OnPointerMoved(PointerEventArgs e)
@@ -351,7 +364,11 @@ internal sealed class ExperimentalResultsGrid : Grid
             }
             var row = RowAt(point.Y);
             var withinColumns = point.X + Horizontal.Value < _starts[^1];
-            var tip = withinColumns && row >= 0 && row < RowCount ? ValueAt(row, ColumnAt(point.X)) : null;
+            var column = withinColumns ? ColumnAt(point.X) : -1;
+            var isBlob = column >= 0 && row >= 0 && row < RowCount && BlobAt(row, column) is not null;
+            Cursor = isBlob ? BlobViewer.OpenCursor : null;
+            var tip = isBlob ? T("OpenBlobHint") :
+                withinColumns && row >= 0 && row < RowCount ? ValueAt(row, column) : null;
             if (!Equals(tip, ToolTip.GetTip(this)))
             {
                 ToolTip.SetIsOpen(this, false);

@@ -245,7 +245,7 @@ for token in ["RelationAliasRegex", "alias", "Firebird SQL keyword", "Firebird S
         print(f"SQL autocomplete is missing: {token}")
         sys.exit(1)
 table_inspector_source = (root / "src/FirebirdStudio.Desktop/Views/TableInspectorView.axaml.cs").read_text(encoding="utf-8")
-for token in ["Key.Space", "ShowSqlCompletionAsync", "CompletionWindow", "GetSqlCompletionMetadataAsync", "GetSqlCompletionDomainsAsync", "GetTableDataPageAsync", "PreviousTableDataPageButton", "NextTableDataPageButton"]:
+for token in ["Key.Space", "ShowSqlCompletionAsync", "CompletionWindow", "GetSqlCompletionMetadataAsync", "GetSqlCompletionDomainsAsync", "BrowseTablePageAsync", "PreviousTableDataPageButton", "NextTableDataPageButton"]:
     if token not in main_window_source and token not in metadata_ui_source and token not in table_inspector_source:
         print(f"SQL autocomplete or unbounded table-data paging is missing: {token}")
         sys.exit(1)

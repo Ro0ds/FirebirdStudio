@@ -3344,6 +3344,7 @@ public sealed partial class MainWindow : Window
     private void CloseTableDetailsTab(TabItem tab, TableInspectorView inspector)
     {
         inspector.Revision++;
+        inspector.ReleasePage();
         _tableInspectors.Remove(tab);
         _readOnlySqlEditors.Remove(inspector.Ddl);
         CloseMetadataObjectTab(tab);
@@ -3470,7 +3471,7 @@ public sealed partial class MainWindow : Window
     {
         if (!_preferences.EnableExperimentalFeatures)
         {
-            ResultTable.Populate(inspector.Data, page.Columns, page.Rows, reuseColumns: true);
+            ResultTable.Populate(inspector.Data, page.Columns, page.Rows, reuseColumns: true, blobs: page.Blobs);
             return;
         }
         if (inspector.ExperimentalGrid is null)
@@ -3481,7 +3482,7 @@ public sealed partial class MainWindow : Window
             inspector.Data.IsVisible = false;
             inspector.DataHost.Children.Add(inspector.ExperimentalGrid);
         }
-        inspector.ExperimentalGrid.ShowRows(page.Columns, page.Rows);
+        inspector.ExperimentalGrid.ShowRows(page.Columns, page.Rows, blobs: page.Blobs);
     }
 
     private async Task ChangeTableDataPageAsync(TableInspectorView inspector, int direction)
@@ -3509,8 +3510,26 @@ public sealed partial class MainWindow : Window
         try
         {
             measurement?.StartDataRead();
-            var page = await Task.Run(() => _sessionManager.GetTableDataPageAsync(
-                inspector.Profile.Id, inspector.TableName, offset, TableDataPageSize, cursorValues, previous));
+            inspector.ReleasePage();
+            var lifetime = new CancellationTokenSource();
+            var token = lifetime.Token;
+            inspector.PageLifetime = lifetime;
+            var ready = new TaskCompletionSource<DatabaseTableDataPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _sessionManager.BrowseTablePageAsync(inspector.Profile.Id, inspector.TableName,
+                        offset, TableDataPageSize, cursorValues, previous, async (result, cancellation) =>
+                        {
+                            ready.TrySetResult(result);
+                            if (result.Blobs is not null)
+                                await Task.Delay(Timeout.Infinite, cancellation);
+                        }, token);
+                }
+                catch (Exception error) { ready.TrySetException(error); }
+            });
+            var page = await ready.Task;
             measurement?.FinishDataRead();
             if (revision != inspector.Revision) return;
 

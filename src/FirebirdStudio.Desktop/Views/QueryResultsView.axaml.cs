@@ -166,11 +166,12 @@ public sealed partial class QueryResultsView : UserControl
             QueryResultsGrid.IsVisible = false;
             var grid = GetExperimentalGrid();
             grid.IsVisible = true;
-            grid.ShowRows(result.Columns, result.Rows, result.SortValues, selectFirst: nextPage);
+            grid.ShowRows(result.Columns, result.Rows, result.SortValues, selectFirst: nextPage, blobs: result.Blobs);
         }
         else
         {
-            if (nextPage && QueryResultsGrid.Columns.Count > 0)
+            if (nextPage && result.Blobs is null && QueryResultsGrid.Columns.Count > 0 &&
+                QueryResultsGrid.Columns.All(column => column.CellTemplate is null))
             {
                 _activeSortHeader?.Update(null);
                 _activeSortHeader = null;
@@ -179,9 +180,10 @@ public sealed partial class QueryResultsView : UserControl
             }
             else
             {
-                _resultRows = ResultTable.Populate(QueryResultsGrid, result.Columns, result.Rows, result.SortValues);
+                _resultRows = ResultTable.Populate(QueryResultsGrid, result.Columns, result.Rows, result.SortValues, blobs: result.Blobs);
                 if (_resultRows.Length > 0)
                     ConfigureSortHeaders(result.Columns);
+                if (nextPage) NavigateToRow(0);
             }
             QueryResultsGrid.IsVisible = true;
         }

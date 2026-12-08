@@ -570,4 +570,7 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="QueueElapsedHint" xml:space="preserve"><value>Elapsed time</value></data>
   <data name="HistoryCurrentTab" xml:space="preserve"><value>Current tab</value></data>
   <data name="HistoryAllTabs" xml:space="preserve"><value>All history</value></data>
+  <data name="OpenBlobHint" xml:space="preserve"><value>Double-click to open the BLOB</value></data>
+  <data name="BlobPreviewLimit" xml:space="preserve"><value>Preview limited to the first 64 KiB.</value></data>
+  <data name="BlobReadFailed" xml:space="preserve"><value>Could not open the BLOB. {0}</value></data>
 </root>

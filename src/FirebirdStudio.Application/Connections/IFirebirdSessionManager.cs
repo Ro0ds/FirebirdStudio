@@ -26,6 +26,7 @@ public sealed record SqlExecutionResult(
     /// <summary>Comparable values for the materialized cells, with null for SQL NULL or unavailable values.</summary>
     public IReadOnlyList<IReadOnlyList<IComparable?>>? SortValues { get; init; }
     public string? ExecutionPlan { get; init; }
+    public IReadOnlyDictionary<(int Row, int Column), BlobCell>? Blobs { get; init; }
 }
 
 public sealed record SqlScriptCommand(string Sql, int Line, IReadOnlyDictionary<string, object?>? Parameters,
@@ -99,6 +100,10 @@ public interface IFirebirdSessionManager
         IReadOnlyDictionary<string, object?>? parameters = null,
         ConnectionSessionInfo? expectedSession = null,
         bool allowParallel = false);
+
+    Task BrowseTablePageAsync(Guid profileId, string tableName, int offset, int pageSize,
+        IReadOnlyList<object?>? cursorValues, bool previous,
+        Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken);
 
     Task<SqlExecutionResult> ReadSqlPagesAsync(
         ConnectionSessionInfo session, string sql, IReadOnlyDictionary<string, object?>? parameters,

@@ -273,6 +273,13 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             cancellationToken).ConfigureAwait(false);
     }
 
+    public Task BrowseTablePageAsync(Guid profileId, string tableName, int offset, int pageSize,
+        IReadOnlyList<object?>? cursorValues, bool previous,
+        Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken) =>
+        UseAuxiliaryConnectionAsync(profileId, null,
+            (connection, token) => connection.BrowseTablePageAsync(tableName, offset, pageSize, cursorValues, previous, showPage, token),
+            cancellationToken, cancelOnDisconnect: true);
+
     private async Task<T> BrowseAsync<T>(Guid profileId, string offlineMessage,
         Func<IFirebirdProviderConnection, Task<T>> read, CancellationToken cancellationToken)
     {
