@@ -27,6 +27,7 @@ public sealed record SqlExecutionResult(
     public IReadOnlyList<IReadOnlyList<IComparable?>>? SortValues { get; init; }
     public string? ExecutionPlan { get; init; }
     public IReadOnlyDictionary<(int Row, int Column), BlobCell>? Blobs { get; init; }
+    public bool HasUnavailableBlobs { get; init; }
 }
 
 public sealed record SqlScriptCommand(string Sql, int Line, IReadOnlyDictionary<string, object?>? Parameters,

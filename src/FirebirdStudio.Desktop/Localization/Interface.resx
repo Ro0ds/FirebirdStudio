@@ -579,4 +579,5 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="ResultExportText" xml:space="preserve"><value>Texto separado por tabulação (.txt)</value></data>
   <data name="ResultExportFileName" xml:space="preserve"><value>resultados</value></data>
   <data name="ResultExportFailed" xml:space="preserve"><value>Falha ao exportar resultados</value></data>
+  <data name="ResultExportUnavailableBlobs" xml:space="preserve"><value>Execute um SELECT para exportar o conteúdo dos BLOBs deste resultado.</value></data>
 </root>

@@ -213,6 +213,12 @@ public sealed class FirebirdTcpIntegrationTests
                 Assert.NotNull(page.Blobs);
                 Assert.Equal("Café", (await page.Blobs[(0, 1)].ReadAsync(ct)).Content);
                 Assert.Equal("0102FF", (await page.Blobs[(0, 2)].ReadAsync(ct)).Content);
+                using var output = new MemoryStream();
+                await SqlResultExport.WriteAsync(output, SqlResultExportFormat.Csv, page.Columns,
+                    page.Rows, [1, 0], page.Blobs, ct);
+                output.Position = 0;
+                using var csv = new StreamReader(output);
+                Assert.Equal("ID,NOTE,DATA\r\n2,NULL,NULL\r\n1,Café,AQL/\r\n", await csv.ReadToEndAsync(ct));
             }, token);
 
         BlobCell? prior = null;
@@ -235,9 +241,11 @@ public sealed class FirebirdTcpIntegrationTests
             FROM RDB$DATABASE
             """, null, 10, async (page, ct) =>
             {
-                var preview = await page.Blobs![(0, 0)].ReadAsync(ct);
+                var blob = page.Blobs![(0, 0)];
+                var preview = await blob.ReadAsync(ct);
                 Assert.True(preview.IsTruncated);
                 Assert.Equal(65536, preview.Content.Length);
+                Assert.Equal(new string('b', 102400), await blob.ReadForExportAsync(ct));
                 return false;
             }, token);
     }

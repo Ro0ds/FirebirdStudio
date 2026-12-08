@@ -42,7 +42,7 @@ internal sealed class ExperimentalResultsGrid : Grid
 
     public int RowCount => _surface.RowCount;
     public int SelectedIndex => _surface.Selection;
-    public IReadOnlyList<IReadOnlyList<string>> GetDisplayedRows() => _surface.GetDisplayedRows();
+    public IReadOnlyList<int>? DisplayedRowOrder => _surface.DisplayedRowOrder;
     public void NavigateToRow(int row) => _surface.Select(row);
     public void CopySelectedRow() => _surface.Copy();
     public void ShowRows(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows,
@@ -78,8 +78,7 @@ internal sealed class ExperimentalResultsGrid : Grid
         public ScrollBar Vertical { get; set; } = null!;
         public int Selection { get; private set; } = -1;
         public int RowCount => _rows.Count;
-        public IReadOnlyList<IReadOnlyList<string>> GetDisplayedRows() =>
-            _order is null ? _rows : _order.Select(index => _rows[index]).ToArray();
+        public IReadOnlyList<int>? DisplayedRowOrder => _order;
         public event Action? SelectionChanged;
 
         public Surface(string accessibleName, bool sortable)

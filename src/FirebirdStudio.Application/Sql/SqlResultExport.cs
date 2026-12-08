@@ -1,4 +1,5 @@
 using System.Text;
+using FirebirdStudio.Application.Connections;
 using NPOI.HSSF.UserModel;
 using NPOI.SS.UserModel;
 using NPOI.XSSF.UserModel;
@@ -9,6 +10,41 @@ public enum SqlResultExportFormat { Csv, Xlsx, Xls, Text }
 
 public static class SqlResultExport
 {
+    public static async Task WriteAsync(Stream output, SqlResultExportFormat format,
+        IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows,
+        IReadOnlyList<int>? rowOrder, IReadOnlyDictionary<(int Row, int Column), BlobCell>? blobs,
+        CancellationToken cancellationToken = default)
+    {
+        if (rowOrder is null && blobs is null)
+        {
+            Write(output, format, columns, rows);
+            return;
+        }
+
+        var exportRows = new IReadOnlyList<string>[rowOrder?.Count ?? rows.Count];
+        for (var index = 0; index < exportRows.Length; index++)
+        {
+            var sourceIndex = rowOrder?[index] ?? index;
+            exportRows[index] = rows[sourceIndex];
+        }
+
+        if (blobs is not null)
+        {
+            var positions = Enumerable.Range(0, exportRows.Length)
+                .ToDictionary(index => rowOrder?[index] ?? index);
+            foreach (var group in blobs.GroupBy(item => item.Key.Row))
+            {
+                if (!positions.TryGetValue(group.Key, out var index))
+                    continue;
+                var row = exportRows[index].ToArray();
+                foreach (var item in group)
+                    row[item.Key.Column] = await item.Value.ReadForExportAsync(cancellationToken).ConfigureAwait(false);
+                exportRows[index] = row;
+            }
+        }
+        Write(output, format, columns, exportRows);
+    }
+
     public static void Write(Stream output, SqlResultExportFormat format, IReadOnlyList<string> columns,
         IReadOnlyList<IReadOnlyList<string>> rows)
     {

@@ -784,6 +784,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                     var blobScope = continueAfterPage is null ? null : new BlobPreviewScope();
                     Dictionary<(int Row, int Column), BlobCell>? blobs = null;
                     var hasCapturedBlob = false;
+                    var hasUnavailableBlobs = false;
                     var hasMoreRows = false;
                     var rowsAffected = -1;
                     string? executionPlan = null;
@@ -826,6 +827,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                                         (blobs ??= [])[(rows.Count, index)] = blobScope.Capture(reader, index);
                                         hasCapturedBlob = true;
                                     }
+                                    else if (hasBlob)
+                                        hasUnavailableBlobs = true;
                                     var rawValue = isBlob
                                         ? hasBlob ? (object)"[BLOB]" : DBNull.Value
                                         : dataType.Contains("ARRAY", StringComparison.OrdinalIgnoreCase)
@@ -906,7 +909,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 return new SqlExecutionResult(columns, rows, rowsAffected, hasMoreRows, stopwatch.Elapsed)
                 {
                     SortValues = sortValues,
-                    ExecutionPlan = executionPlan
+                    ExecutionPlan = executionPlan,
+                    HasUnavailableBlobs = hasUnavailableBlobs
                 };
             }
             catch (Exception executionException) when (ownedTransaction is not null)

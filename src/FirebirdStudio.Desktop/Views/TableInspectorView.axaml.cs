@@ -11,7 +11,7 @@ internal sealed partial class TableInspectorView : UserControl
     {
         InitializeComponent();
         Export.Flyout = ResultExportDialog.CreateMenu(this, () => Page is { } page
-            ? (page.Columns, ExperimentalGrid?.GetDisplayedRows() ?? page.Rows)
+            ? (page.Columns, page.Rows, ExperimentalGrid?.DisplayedRowOrder, page.Blobs, false)
             : null);
     }
 

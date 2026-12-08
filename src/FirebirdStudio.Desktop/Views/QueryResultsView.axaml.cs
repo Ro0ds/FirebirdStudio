@@ -59,11 +59,11 @@ public sealed partial class QueryResultsView : UserControl
     {
         InitializeComponent();
         ExportResultsButton.Flyout = ResultExportDialog.CreateMenu(this, () => _currentResult is { } result
-            ? (result.Columns, _experimentalGridEnabled && _experimentalGrid is { } grid
-                ? grid.GetDisplayedRows()
+            ? (result.Columns, result.Rows, _experimentalGridEnabled && _experimentalGrid is { } grid
+                ? grid.DisplayedRowOrder
                 : QueryResultsGrid.ItemsSource is IEnumerable<ResultTableRow> displayed
-                    ? displayed.Select(row => (IReadOnlyList<string>)row.Values).ToArray()
-                    : result.Rows)
+                    ? displayed.Select(row => row.SourceIndex).ToArray()
+                    : null, result.Blobs, result.HasUnavailableBlobs)
             : null);
         ClearResultsButton.Click += (_, _) => ClearRequested?.Invoke(this, EventArgs.Empty);
         NextResultPageButton.Click += (_, _) => NextPageRequested?.Invoke(this, EventArgs.Empty);
