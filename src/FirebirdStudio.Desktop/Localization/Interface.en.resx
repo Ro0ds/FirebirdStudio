@@ -570,6 +570,9 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="HistoryCurrentTab" xml:space="preserve"><value>Current tab</value></data>
   <data name="HistoryAllTabs" xml:space="preserve"><value>All history</value></data>
   <data name="CompareSchemas" xml:space="preserve"><value>Compare schemas</value></data>
+  <data name="SchemaMigrationWarning" xml:space="preserve"><value>A migration is in progress on the database for connection {0}. Concurrent operations may affect the migration.</value></data>
+  <data name="SchemaMigrationCloseWarning" xml:space="preserve"><value>Wait for the migration of {0} to finish before closing the application.</value></data>
+  <data name="SchemaShowMigration" xml:space="preserve"><value>View migration</value></data>
   <data name="SchemaSource" xml:space="preserve"><value>Source</value></data>
   <data name="SchemaTarget" xml:space="preserve"><value>Target</value></data>
   <data name="SchemaCompare" xml:space="preserve"><value>Compare</value></data>

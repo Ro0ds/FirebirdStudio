@@ -44,6 +44,8 @@ public sealed partial class MainWindow : Window
     private StudioPreferences _preferences = StudioPreferences.Default;
     private readonly ObservableCollection<ConnectionListItem> _connectionItems = [];
     private readonly HashSet<Guid> _pendingConnectionChanges = [];
+    private SchemaComparisonWindow? _schemaComparison;
+    private ConnectionProfile? _migrationTarget;
     private readonly BatchObservableCollection<DatabaseMetadataObject> _metadataObjects = [];
     private CancellationTokenSource? _metadataLoadingCancellation;
     private readonly Dictionary<string, CancellationTokenSource> _metadataCategoryCancellations = new(StringComparer.OrdinalIgnoreCase);
@@ -323,18 +325,43 @@ public sealed partial class MainWindow : Window
         _metadataTree.SelectionChanged += OnMetadataSelectionChanged;
         _metadataTree.DoubleTapped += OnMetadataDoubleTapped;
         this.FindControl<MenuItem>("AddConnectionMenuItem")!.Click += OnAddConnectionClick;
-        this.FindControl<MenuItem>("CompareSchemasMenuItem")!.Click += async (_, _) =>
+        this.FindControl<MenuItem>("CompareSchemasMenuItem")!.Click += (_, _) =>
         {
+            if (_schemaComparison is { } existing)
+            {
+                existing.Activate();
+                return;
+            }
             var comparison = new SchemaComparisonWindow(_sessionManager, SelectedConnection?.Id,
                 async sql => await CopyToClipboardAsync(sql, T("SchemaCopySql"), T("SchemaSqlCopied")));
-            await comparison.ShowDialog(this);
-            foreach (var profileId in comparison.AppliedTargets)
+            _schemaComparison = comparison;
+            comparison.MigrationStateChanged += (session, active) =>
             {
-                _completionMetadataCache.Remove(profileId);
-                _completionDomainCache.Remove(profileId);
-            }
-            if (SelectedConnection is { } profile && comparison.AppliedTargets.Contains(profile.Id))
-                await RefreshMetadataAsync(profile);
+                _migrationTarget = active
+                    ? _connectionItems.FirstOrDefault(item => item.Profile.Id == session.ProfileId)?.Profile
+                    : null;
+                UpdateMigrationWarning();
+            };
+            comparison.MigrationApplied += async session =>
+            {
+                foreach (var item in _connectionItems.Where(item => IsMigrating(item.Profile)))
+                {
+                    _completionMetadataCache.Remove(item.Profile.Id);
+                    _completionDomainCache.Remove(item.Profile.Id);
+                }
+                if (SelectedConnection is { } profile && IsMigrating(profile) &&
+                    _sessionManager.GetActiveSessions().Any(item => item.ProfileId == profile.Id))
+                    await RefreshMetadataAsync(profile);
+            };
+            comparison.Closed += (_, _) => _schemaComparison = null;
+            comparison.Show(this);
+        };
+        this.FindControl<Button>("ShowMigrationButton")!.Click += (_, _) => _schemaComparison?.Activate();
+        Closing += (_, args) =>
+        {
+            if (_migrationTarget is null) return;
+            args.Cancel = true;
+            ShowFooterNotification(T("SchemaMigrationCloseWarning", _migrationTarget.Name), "warning");
         };
         this.FindControl<MenuItem>("ExitMenuItem")!.Click += (_, _) => Close();
         _editButton.Click += OnEditConnectionClick;
@@ -1227,6 +1254,7 @@ public sealed partial class MainWindow : Window
 
     private async void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        UpdateMigrationWarning();
         CancelMetadataLoading();
         ResetMetadataSearch();
         _metadataObjects.Clear();
@@ -1238,6 +1266,18 @@ public sealed partial class MainWindow : Window
 
         if (_connectionsList.SelectedItem is ConnectionListItem { IsConnected: true } row)
             await RefreshMetadataAsync(row.Profile);
+    }
+
+    private bool IsMigrating(ConnectionProfile profile) =>
+        _migrationTarget is { } target && MigrationTargetMatcher.Matches(target, profile);
+
+    private void UpdateMigrationWarning()
+    {
+        var warning = this.FindControl<Border>("MigrationWarning")!;
+        warning.IsVisible = SelectedConnection is { } profile && IsMigrating(profile);
+        if (warning.IsVisible)
+            this.FindControl<TextBlock>("MigrationWarningText")!.Text =
+                T("SchemaMigrationWarning", SelectedConnection!.Name);
     }
 
     private void UpdateActionAvailability()
@@ -2036,6 +2076,13 @@ public sealed partial class MainWindow : Window
         var output = GetSqlOutput(editor);
         var context = request.BatchFileName ?? T("SqlExecution");
         var profileId = request.Session.ProfileId;
+        var requestProfile = _connectionItems.FirstOrDefault(item => item.Profile.Id == profileId)?.Profile;
+        if (requestProfile is not null && IsMigrating(requestProfile))
+        {
+            var warning = T("SchemaMigrationWarning", request.Session.ProfileName);
+            AddMessage("Warning", T("SqlExecution"), warning, editor);
+            ShowFooterNotification(warning, "warning");
+        }
         var sql = request.Sql;
         var script = request.Script;
         var manual = editor.ManualTransactions;

@@ -19,7 +19,6 @@ internal sealed partial class SchemaComparisonWindow : Window
 
     private readonly IFirebirdSessionManager _sessions;
     private readonly FirebirdSqlSyntaxColorizer _migrationColorizer;
-    private readonly HashSet<Guid> _appliedTargets = [];
     private readonly DispatcherTimer _operationClock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Stopwatch _operationDuration = new();
     private DateTime _operationStarted;
@@ -32,7 +31,8 @@ internal sealed partial class SchemaComparisonWindow : Window
     private IReadOnlyList<SchemaDefinitionChange> _definitionChanges = [];
     private int _changeIndex;
 
-    internal IReadOnlySet<Guid> AppliedTargets => _appliedTargets;
+    internal event Action<ConnectionSessionInfo, bool>? MigrationStateChanged;
+    internal event Action<ConnectionSessionInfo>? MigrationApplied;
 
     public SchemaComparisonWindow(IFirebirdSessionManager sessions, Guid? selected, Action<string> copy)
     {
@@ -358,6 +358,7 @@ internal sealed partial class SchemaComparisonWindow : Window
             if (!confirmed)
                 return;
 
+            MigrationStateChanged?.Invoke(target, true);
             ResultStatus.Text = T("SchemaApplying", target.ProfileName);
             ToolTip.SetTip(ResultStatus, null);
             OperationProgress.IsIndeterminate = true;
@@ -391,7 +392,7 @@ internal sealed partial class SchemaComparisonWindow : Window
                                 remaining is null ? T("SchemaTimeEstimating") : FormatRemaining(remaining.Value));
                     });
                 }));
-            _appliedTargets.Add(target.ProfileId);
+            MigrationApplied?.Invoke(target);
         }
         catch (SchemaMigrationException exception)
         {
@@ -409,6 +410,8 @@ internal sealed partial class SchemaComparisonWindow : Window
         finally
         {
             _applying = false;
+            if (confirmed)
+                MigrationStateChanged?.Invoke(target, false);
             OperationProgress.IsVisible = OperationDetail.IsVisible = false;
             if (confirmed)
             {

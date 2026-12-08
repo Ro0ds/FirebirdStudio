@@ -100,7 +100,7 @@
       </Setter>
     </Style>
   </Window.Styles>
-  <Grid RowDefinitions="Auto,*,Auto">
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
     <Border Grid.Row="0" Padding="10,2" Background="{DynamicResource StudioSurfaceBrush}" BorderThickness="0,0,0,1"
             BorderBrush="{DynamicResource StudioDividerBrush}">
       <DockPanel LastChildFill="False">
@@ -188,7 +188,17 @@
       </DockPanel>
     </Border>
 
-    <Grid Grid.Row="1">
+    <Border Grid.Row="1" x:Name="MigrationWarning" IsVisible="False" Padding="10,6"
+            Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioAccentBrush}"
+            BorderThickness="0,0,0,2">
+      <DockPanel LastChildFill="True">
+        <Button DockPanel.Dock="Right" x:Name="ShowMigrationButton" Classes="action compact"
+                Content="{loc:StudioText SchemaShowMigration}" />
+        <TextBlock x:Name="MigrationWarningText" Classes="information" VerticalAlignment="Center"
+                   TextWrapping="Wrap" Margin="0,0,10,0" />
+      </DockPanel>
+    </Border>
+    <Grid Grid.Row="2">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="290" MinWidth="270" />
         <ColumnDefinition Width="3" />
@@ -490,7 +500,7 @@
       </Grid>
     </Grid>
 
-    <Border Grid.Row="2" Padding="8,4" BorderThickness="0,1,0,0"
+    <Border Grid.Row="3" Padding="8,4" BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource StudioDividerBrush}">
       <Grid MinHeight="16" ColumnDefinitions="*,Auto,Auto">
         <Grid IsVisible="{Binding !#MessagesTab.IsSelected}">
