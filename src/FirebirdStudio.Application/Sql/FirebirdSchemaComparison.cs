@@ -4,7 +4,7 @@ using static FirebirdStudio.Application.Sql.FirebirdDdlPreview;
 namespace FirebirdStudio.Application.Sql;
 
 public enum SchemaChange { Missing, Different, TargetOnly, KindConflict }
-public enum SchemaObject { Table, View, Column, Constraint, Procedure, Trigger, Generator, Exception, Index, Domain, Function }
+public enum SchemaObject { Table, View, Column, Constraint, Procedure, Trigger, Generator, Exception, Index, Domain, Function, ProcedureParameterComment }
 
 public sealed record SchemaDifference(SchemaChange Change, SchemaObject Object, string Name,
     string? SourceDefinition, string? TargetDefinition, string? Sql = null, string? TableName = null)
@@ -275,8 +275,13 @@ public static class FirebirdSchemaComparison
                         .Concat(procedureCallErrors.GetValueOrDefault((item.Kind, item.Name)) ?? []).ToArray(),
                     ScriptIssue = invalidScripts.GetValueOrDefault((item.Kind, item.Name))
                 });
-            else if (item.Definition != existing.Definition)
-                differences.Add(new(SchemaChange.Different, item.Kind, item.Name, item.Definition, existing.Definition));
+            else if (item.Definition != existing.Definition || item.CatalogSignature != existing.CatalogSignature)
+            {
+                var showBytes = item.Definition == existing.Definition;
+                differences.Add(new(SchemaChange.Different, item.Kind, item.Name,
+                    showBytes ? item.Definition + "\n[" + item.CatalogSignature + "]" : item.Definition,
+                    showBytes ? existing.Definition + "\n[" + existing.CatalogSignature + "]" : existing.Definition));
+            }
         }
         foreach (var item in target.OtherObjects.Where(item => !sourceObjects.Contains((item.Kind, item.Name))))
             differences.Add(new(SchemaChange.TargetOnly, item.Kind, item.Name, null, item.Definition));
@@ -411,8 +416,8 @@ public static class FirebirdSchemaComparison
             }
             if (!targetKeys.Remove(key.Name, out var existing))
                 deferredKeys.Add((source, key));
-            else if (DescribeKey(key) != DescribeKey(existing))
-                differences.Add(new(SchemaChange.Different, SchemaObject.Constraint, name, DescribeKey(key), DescribeKey(existing), TableName: source.Name));
+            else if (DescribeConstraint(key) != DescribeConstraint(existing))
+                differences.Add(new(SchemaChange.Different, SchemaObject.Constraint, name, DescribeConstraint(key), DescribeConstraint(existing), TableName: source.Name));
         }
         foreach (var extra in targetKeys.Values)
             differences.Add(new(SchemaChange.TargetOnly, SchemaObject.Constraint,
@@ -440,6 +445,16 @@ public static class FirebirdSchemaComparison
             ? $" REFERENCES {QuoteIdentifier(table)} ({string.Join(", ", key.ReferenceColumns.Select(QuoteIdentifier))})" +
                 Rule("UPDATE", key.UpdateRule) + Rule("DELETE", key.DeleteRule) : string.Empty) +
         (key.CheckSource is { } check ? $" {check}" : string.Empty);
+
+    private static string DescribeConstraint(SchemaConstraint key)
+    {
+        var description = DescribeKey(key);
+        if (key.Type != "FOREIGN KEY" || key.IndexName is not { } name ||
+            (name.StartsWith("RDB$FOREIGN", StringComparison.Ordinal) &&
+             name.AsSpan("RDB$FOREIGN".Length).IndexOfAnyExceptInRange('0', '9') < 0))
+            return description;
+        return description + $" USING {(key.IndexDescending ? "DESCENDING " : "")}INDEX {QuoteIdentifier(name)}";
+    }
 
     private static string ColumnDetails(SchemaColumn column) =>
         column.CanGenerate ? column.Definition : column.Definition + "\n" + column.CatalogSignature;

@@ -259,6 +259,7 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(from, "CREATE EXCEPTION EX_NEW 'new exception'");
             const string createProcedure = "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN /* literal marker /* */ IF (P < 0) THEN EXCEPTION EX_NEW; R = P; SUSPEND; END";
             await Execute(from, createProcedure);
+            await Execute(from, "COMMENT ON PARAMETER P_SCHEMA.P IS 'Input parameter'");
             await Execute(from, "CREATE VIEW TRIBUTOSPAGOS AS SELECT (SELECT R FROM /* dependency */ P_SCHEMA(1)) AS R FROM RDB$DATABASE");
             await Execute(from, "CREATE VIEW Z_TRIBUTOS_REPORT AS SELECT R FROM TRIBUTOSPAGOS");
             await Execute(from, "CREATE TRIGGER TR_SCHEMA FOR CHILD ACTIVE BEFORE INSERT POSITION 0 AS BEGIN NEW.ID = COALESCE(NEW.ID, 0); END");
@@ -279,6 +280,9 @@ public sealed class FirebirdTcpIntegrationTests
 
             var sourceSchema = await sessions.GetSchemaSnapshotAsync(from, token);
             var targetSchema = await sessions.GetSchemaSnapshotAsync(to, token);
+            Assert.Contains(sourceSchema.OtherObjects, item =>
+                item.Kind == SchemaObject.ProcedureParameterComment &&
+                item.Name == "\"P_SCHEMA\".\"P\"" && item.Definition == "Input parameter");
             var optional = Assert.Single(targetSchema.OtherObjects, item => item.Name == "\"P_OPTIONAL\"");
             Assert.Equal(7, optional.InputCount);
             Assert.Equal(0, optional.RequiredInputCount);
@@ -382,7 +386,7 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Equal("target message", exception.TargetDefinition);
             Assert.Contains("(\"LABEL\", \"ID\")", Assert.Single(migrated.OtherObjects,
                 item => item.Kind == SchemaObject.Index && item.Name == "IX_SCHEMA").Definition);
-            Assert.Equal(targetSchema.SupportsColumnNullabilityDdl ? 5 : 6, remaining.Count);
+            Assert.Equal(targetSchema.SupportsColumnNullabilityDdl ? 6 : 7, remaining.Count);
 
             var unblocked = FirebirdSchemaComparison.Compare(sourceSchema, await sessions.GetSchemaSnapshotAsync(to, token));
             Assert.Contains("CREATE PROCEDURE \"P_SCHEMA\"", unblocked.MigrationSql);

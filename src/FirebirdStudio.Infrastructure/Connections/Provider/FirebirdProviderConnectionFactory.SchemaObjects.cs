@@ -33,7 +33,7 @@ internal sealed partial class FirebirdProviderConnectionFactory
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$RELATION_NAME")},
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$FIELD_NAME")},
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$PARAMETER_MECHANISM")},
-                       f.RDB$DEFAULT_SOURCE
+                       f.RDB$DEFAULT_SOURCE, pp.RDB$DESCRIPTION
                 FROM RDB$PROCEDURE_PARAMETERS pp
                 JOIN RDB$FIELDS f ON f.RDB$FIELD_NAME = pp.RDB$FIELD_SOURCE
                 LEFT JOIN RDB$CHARACTER_SETS cs ON cs.RDB$CHARACTER_SET_ID = f.RDB$CHARACTER_SET_ID
@@ -97,6 +97,9 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 }
                 prior.Add(declaration.ToString());
                 definitions.Add((input, $"{parameterName} {ddlType}", defaultSource is not null));
+                if (ReadName(row, 1) is null &&
+                    await ReadSchemaSourceAsync(row, 18, token).ConfigureAwait(false) is { Length: > 0 } description)
+                    objects.Add(new(SchemaObject.ProcedureParameterComment, $"{name}.{parameterName}", description));
                 if (type.StartsWith("TYPE ", StringComparison.Ordinal) || Number(row, 5) is 11 or 26 or 40)
                     unsupportedProcedures.Add(name);
             }).ConfigureAwait(false);
@@ -197,7 +200,8 @@ internal sealed partial class FirebirdProviderConnectionFactory
             }).ConfigureAwait(false);
 
             await read("""
-                SELECT RDB$EXCEPTION_NAME, RDB$MESSAGE FROM RDB$EXCEPTIONS
+                SELECT RDB$EXCEPTION_NAME, RDB$MESSAGE,
+                       CAST(RDB$MESSAGE AS VARCHAR(1021) CHARACTER SET OCTETS) FROM RDB$EXCEPTIONS
                 WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 ORDER BY 1
                 """, row =>
             {
@@ -205,7 +209,9 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 var message = row.IsDBNull(1) ? string.Empty : row.GetString(1);
                 objects.Add(new(SchemaObject.Exception, name, message)
                 {
-                    CreateSql = $"CREATE EXCEPTION {QuoteIdentifier(name)} '{message.Replace("'", "''", StringComparison.Ordinal)}'"
+                    CatalogSignature = row.IsDBNull(2) ? null : Convert.ToHexString((byte[])row.GetValue(2)),
+                    CreateSql = message.Contains('\uFFFD') ? null :
+                        $"CREATE EXCEPTION {QuoteIdentifier(name)} '{message.Replace("'", "''", StringComparison.Ordinal)}'"
                 });
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
