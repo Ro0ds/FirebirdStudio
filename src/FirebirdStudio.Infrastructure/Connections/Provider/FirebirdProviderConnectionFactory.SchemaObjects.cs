@@ -32,7 +32,8 @@ internal sealed partial class FirebirdProviderConnectionFactory
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$DEFAULT_SOURCE")},
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$RELATION_NAME")},
                        {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$FIELD_NAME")},
-                       {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$PARAMETER_MECHANISM")}
+                       {Field("RDB$PROCEDURE_PARAMETERS", "pp", "RDB$PARAMETER_MECHANISM")}, f.RDB$DEFAULT_SOURCE,
+                       pp.RDB$DESCRIPTION
                 FROM RDB$PROCEDURE_PARAMETERS pp
                 JOIN RDB$FIELDS f ON f.RDB$FIELD_NAME = pp.RDB$FIELD_SOURCE
                 LEFT JOIN RDB$CHARACTER_SETS cs ON cs.RDB$CHARACTER_SET_ID = f.RDB$CHARACTER_SET_ID
@@ -86,6 +87,10 @@ internal sealed partial class FirebirdProviderConnectionFactory
                     ddlType += " NOT NULL";
                 }
                 var defaultSource = await ReadSchemaSourceAsync(row, 13, token).ConfigureAwait(false);
+                // Firebird 2.5 can store a parameter's default on its generated field.
+                if (defaultSource is null && input && relation is null &&
+                    domain?.StartsWith("RDB$", StringComparison.Ordinal) == true)
+                    defaultSource = await ReadSchemaSourceAsync(row, 17, token).ConfigureAwait(false);
                 if (defaultSource is not null)
                 {
                     declaration.Append(' ').Append(defaultSource);
@@ -93,6 +98,16 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 }
                 prior.Add(declaration.ToString());
                 definitions.Add((input, $"{parameterName} {ddlType}", defaultSource is not null));
+                if (ReadName(row, 1) is null &&
+                    await ReadSchemaSourceAsync(row, 18, token).ConfigureAwait(false) is { Length: > 0 } description)
+                {
+                    var parameter = $"{name}.{parameterName}";
+                    objects.Add(new SchemaCatalogObject(SchemaObject.ProcedureParameterComment, parameter, description)
+                    {
+                        CreateSql = $"COMMENT ON PARAMETER {parameter} IS '{description.Replace("'", "''")}'",
+                        Dependencies = [new SchemaDependency(SchemaObject.Procedure, name)]
+                    });
+                }
                 if (type.StartsWith("TYPE ", StringComparison.Ordinal) || Number(row, 5) is 11 or 26 or 40)
                     unsupportedProcedures.Add(name);
             }).ConfigureAwait(false);

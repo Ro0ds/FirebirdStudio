@@ -259,6 +259,7 @@ internal sealed partial class SchemaComparisonWindow : Window
             SchemaObject.Table => "Tables",
             SchemaObject.View => "Views",
             SchemaObject.Procedure => "Procedures",
+            SchemaObject.ProcedureParameterComment => "Parameter comments",
             SchemaObject.Trigger => "Triggers",
             SchemaObject.Generator => "SchemaGenerators",
             SchemaObject.Exception => "SchemaExceptions",

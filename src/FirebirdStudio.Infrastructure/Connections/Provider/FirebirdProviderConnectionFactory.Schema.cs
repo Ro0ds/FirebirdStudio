@@ -105,9 +105,10 @@ internal sealed partial class FirebirdProviderConnectionFactory
             const string constraintsSql = """
                 SELECT rc.RDB$RELATION_NAME, rc.RDB$CONSTRAINT_NAME, rc.RDB$CONSTRAINT_TYPE, local_seg.RDB$FIELD_NAME,
                        parent_rc.RDB$RELATION_NAME, parent_seg.RDB$FIELD_NAME, refs.RDB$UPDATE_RULE,
-                       refs.RDB$DELETE_RULE, tr.RDB$TRIGGER_SOURCE
+                       refs.RDB$DELETE_RULE, tr.RDB$TRIGGER_SOURCE, rc.RDB$INDEX_NAME, idx.RDB$INDEX_TYPE
                 FROM RDB$RELATION_CONSTRAINTS rc
                 JOIN RDB$RELATIONS r ON r.RDB$RELATION_NAME = rc.RDB$RELATION_NAME
+                LEFT JOIN RDB$INDICES idx ON idx.RDB$INDEX_NAME = rc.RDB$INDEX_NAME
                 LEFT JOIN RDB$INDEX_SEGMENTS local_seg ON local_seg.RDB$INDEX_NAME = rc.RDB$INDEX_NAME
                 LEFT JOIN RDB$REF_CONSTRAINTS refs ON refs.RDB$CONSTRAINT_NAME = rc.RDB$CONSTRAINT_NAME
                 LEFT JOIN RDB$RELATION_CONSTRAINTS parent_rc ON parent_rc.RDB$CONSTRAINT_NAME = refs.RDB$CONST_NAME_UQ
@@ -129,7 +130,11 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 {
                     currentConstraint = new SchemaConstraint(name, ReadName(row, 2)!, new List<string>(),
                         ReadName(row, 4), new List<string>(), ReadName(row, 6), ReadName(row, 7),
-                        await ReadSchemaSourceAsync(row, 8, cancellationToken).ConfigureAwait(false));
+                        await ReadSchemaSourceAsync(row, 8, cancellationToken).ConfigureAwait(false))
+                    {
+                        IndexName = ReadName(row, 9),
+                        IndexDescending = Number(row, 10) == 1
+                    };
                     ((List<SchemaConstraint>)relation.Constraints).Add(currentConstraint);
                 }
                 if (ReadName(row, 3) is { } local)
