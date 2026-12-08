@@ -209,44 +209,12 @@ internal sealed partial class FirebirdProviderConnectionFactory
             }).ConfigureAwait(false);
             await ReadAsync("""
                 SELECT RDB$FUNCTION_NAME FROM RDB$FUNCTIONS
-                WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 AND RDB$MODULE_NAME IS NULL
+                WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0
                 """, row =>
             {
                 prerequisites.Add(new(SchemaObject.Function, ReadName(row, 0)!));
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
-            var standaloneArgument = catalogFields.Contains(("RDB$FUNCTION_ARGUMENTS", "RDB$PACKAGE_NAME"))
-                ? "AND a.RDB$PACKAGE_NAME IS NULL" : string.Empty;
-            var externalFunctions = new List<(string Name, int ArgumentCount)>();
-            await ReadAsync($"""
-                SELECT f.RDB$FUNCTION_NAME, COUNT(a.RDB$ARGUMENT_POSITION)
-                FROM RDB$FUNCTIONS f
-                LEFT JOIN RDB$FUNCTION_ARGUMENTS a ON a.RDB$FUNCTION_NAME = f.RDB$FUNCTION_NAME
-                    AND a.RDB$ARGUMENT_POSITION <> f.RDB$RETURN_ARGUMENT {standaloneArgument}
-                WHERE COALESCE(f.RDB$SYSTEM_FLAG, 0) = 0 AND f.RDB$MODULE_NAME IS NOT NULL
-                GROUP BY f.RDB$FUNCTION_NAME
-                """, row =>
-            {
-                externalFunctions.Add((ReadName(row, 0)!, Number(row, 1) ?? 0));
-                return Task.CompletedTask;
-            }).ConfigureAwait(false);
-            foreach (var (name, argumentCount) in externalFunctions)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var arguments = string.Join(", ", Enumerable.Repeat("NULL", argumentCount));
-                await using var command = CreateCommand(
-                    $"SELECT {FirebirdDdlPreview.QuoteIdentifier(name)}({arguments}) FROM RDB$DATABASE", transaction);
-                try
-                {
-                    // Preparing resolves the server's UDF module without invoking the function.
-                    await command.PrepareAsync(cancellationToken).ConfigureAwait(false);
-                    prerequisites.Add(new(SchemaObject.Function, name));
-                }
-                catch (DbException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    // A declaration can exist in the catalog even when its module is unavailable.
-                }
-            }
             var snapshotRelations = relations.Values.OrderBy(item => item.Name, StringComparer.Ordinal)
                 .Select(item => requiredProcedures.TryGetValue(item.Name, out var procedures)
                     ? item with { RequiredProcedures = procedures }
