@@ -24,6 +24,8 @@
         <TextBlock Text="{loc:StudioText SchemaScope}" TextWrapping="Wrap" Classes="secondary" />
         <ProgressBar x:Name="OperationProgress" IsVisible="False" Height="5" Minimum="0" Maximum="100" />
         <TextBlock x:Name="OperationDetail" IsVisible="False" Classes="secondary" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="OperationTimestamp" IsVisible="False" Classes="secondary" />
+        <TextBlock x:Name="MigrationTimestamp" IsVisible="False" Classes="secondary" />
       </StackPanel>
     </Border>
     <Grid Grid.Row="1" Margin="16,12" ColumnDefinitions="2*,3*" ColumnSpacing="12">

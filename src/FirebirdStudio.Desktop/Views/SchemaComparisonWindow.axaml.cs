@@ -19,6 +19,8 @@ internal sealed partial class SchemaComparisonWindow : Window
     private readonly IFirebirdSessionManager _sessions;
     private readonly FirebirdSqlSyntaxColorizer _migrationColorizer;
     private readonly HashSet<Guid> _appliedTargets = [];
+    private readonly DispatcherTimer _operationClock = new() { Interval = TimeSpan.FromSeconds(1) };
+    private DateTime _operationStarted;
     private CancellationTokenSource? _comparison;
     private bool _applying;
     private IReadOnlyList<SchemaDifference> _differences = [];
@@ -29,6 +31,7 @@ internal sealed partial class SchemaComparisonWindow : Window
     public SchemaComparisonWindow(IFirebirdSessionManager sessions, Guid? selected, Action<string> copy)
     {
         InitializeComponent();
+        _operationClock.Tick += (_, _) => UpdateOperationTimestamp(false);
         _sessions = sessions;
         var connections = sessions.GetActiveSessions();
         var connectionTemplate = new FuncDataTemplate<ConnectionSessionInfo>((item, _) =>
@@ -74,8 +77,8 @@ internal sealed partial class SchemaComparisonWindow : Window
         _migrationColorizer = new FirebirdSqlSyntaxColorizer(() => ActualThemeVariant == ThemeVariant.Dark);
         MigrationSql.TextArea.TextView.LineTransformers.Insert(0, _migrationColorizer);
 
-        SourceBox.SelectionChanged += (_, _) => ResetResult();
-        TargetBox.SelectionChanged += (_, _) => ResetResult();
+        SourceBox.SelectionChanged += (_, _) => { MigrationTimestamp.IsVisible = false; ResetResult(); };
+        TargetBox.SelectionChanged += (_, _) => { MigrationTimestamp.IsVisible = false; ResetResult(); };
         DifferenceList.SelectionChanged += (_, _) => ShowSelectedDifference();
         DifferenceTree.SelectionChanged += (_, _) => ShowSelectedDifference();
         PendingOnly.IsCheckedChanged += (_, _) => ShowDifferences();
@@ -90,7 +93,11 @@ internal sealed partial class SchemaComparisonWindow : Window
         ApplyButton.Click += async (_, _) => await ApplyAsync();
         CloseButton.Click += (_, _) => Close();
         Closing += (_, args) => args.Cancel = _applying;
-        Closed += (_, _) => _comparison?.Cancel();
+        Closed += (_, _) =>
+        {
+            _operationClock.Stop();
+            _comparison?.Cancel();
+        };
         ResetResult();
     }
 
@@ -131,6 +138,7 @@ internal sealed partial class SchemaComparisonWindow : Window
     private void ResetResult()
     {
         ToolTip.SetTip(ResultStatus, null);
+        OperationTimestamp.IsVisible = false;
         _differences = [];
         PendingOnly.IsChecked = false;
         PendingOnly.IsVisible = false;
@@ -161,6 +169,8 @@ internal sealed partial class SchemaComparisonWindow : Window
 
         var source = (ConnectionSessionInfo)SourceBox.SelectedItem!;
         var target = (ConnectionSessionInfo)TargetBox.SelectedItem!;
+        if (appliedCommands is null)
+            MigrationTimestamp.IsVisible = false;
         using var lifetime = new CancellationTokenSource();
         _comparison = lifetime;
         var token = lifetime.Token;
@@ -170,6 +180,7 @@ internal sealed partial class SchemaComparisonWindow : Window
         OperationProgress.IsIndeterminate = true;
         OperationProgress.IsVisible = true;
         OperationDetail.IsVisible = false;
+        StartOperationClock();
         try
         {
             var (result, document, highlighting) = await Task.Run(async () =>
@@ -220,6 +231,7 @@ internal sealed partial class SchemaComparisonWindow : Window
         {
             _comparison = null;
             OperationProgress.IsVisible = false;
+            FinishOperationClock();
             if (!token.IsCancellationRequested)
             {
                 SourceBox.IsEnabled = TargetBox.IsEnabled = true;
@@ -305,6 +317,7 @@ internal sealed partial class SchemaComparisonWindow : Window
             OperationProgress.IsVisible = true;
             OperationDetail.Text = T("SchemaApplying", target.ProfileName);
             OperationDetail.IsVisible = true;
+            StartOperationClock();
             var elapsed = Stopwatch.StartNew();
             var lastUpdate = TimeSpan.FromMilliseconds(-250);
             appliedCommands = await Task.Run(() => FirebirdSchemaComparison.ApplyAsync(_sessions, target, sql,
@@ -350,6 +363,13 @@ internal sealed partial class SchemaComparisonWindow : Window
         {
             _applying = false;
             OperationProgress.IsVisible = OperationDetail.IsVisible = false;
+            if (confirmed)
+            {
+                FinishOperationClock();
+                MigrationTimestamp.Text = T("SchemaMigrationTimestamp", OperationTimestamp.Text);
+                MigrationTimestamp.IsVisible = true;
+                OperationTimestamp.IsVisible = false;
+            }
             CloseButton.IsEnabled = SourceBox.IsEnabled = TargetBox.IsEnabled = true;
             CompareButton.IsEnabled = HasPair;
             ApplyButton.IsEnabled = !confirmed && CopyButton.IsEnabled;
@@ -367,4 +387,22 @@ internal sealed partial class SchemaComparisonWindow : Window
             return T("SchemaTimeMinutes", Math.Ceiling(remaining.TotalMinutes));
         return T("SchemaTimeSeconds", Math.Ceiling(remaining.TotalSeconds));
     }
+
+    private void StartOperationClock()
+    {
+        _operationStarted = DateTime.Now;
+        OperationTimestamp.IsVisible = true;
+        UpdateOperationTimestamp(false);
+        _operationClock.Start();
+    }
+
+    private void FinishOperationClock()
+    {
+        _operationClock.Stop();
+        UpdateOperationTimestamp(true);
+    }
+
+    private void UpdateOperationTimestamp(bool finished) =>
+        OperationTimestamp.Text = T(finished ? "SchemaOperationFinishedTime" : "SchemaOperationCurrentTime",
+            _operationStarted.ToString("G"), DateTime.Now.ToString("G"));
 }
