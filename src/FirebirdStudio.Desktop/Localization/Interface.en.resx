@@ -594,8 +594,8 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="SchemaCompareFailed" xml:space="preserve"><value>Comparison failed. {0}</value></data>
   <data name="SchemaDifference" xml:space="preserve"><value>{0} · {1} · {2} · {3}</value></data>
   <data name="SchemaApplyProgress" xml:space="preserve"><value>{0} of {1} commands · {2} · Estimated time remaining: {3}</value></data>
-  <data name="SchemaOperationCurrentTime" xml:space="preserve"><value>Started: {0} · Now: {1}</value></data>
-  <data name="SchemaOperationFinishedTime" xml:space="preserve"><value>Started: {0} · Ended: {1}</value></data>
+  <data name="SchemaOperationCurrentTime" xml:space="preserve"><value>Started: {0} · Now: {1} · Duration: {2}</value></data>
+  <data name="SchemaOperationFinishedTime" xml:space="preserve"><value>Started: {0} · Ended: {1} · Duration: {2}</value></data>
   <data name="SchemaMigrationTimestamp" xml:space="preserve"><value>Migration · {0}</value></data>
   <data name="SchemaCommitting" xml:space="preserve"><value>Committing the migration to the target database…</value></data>
   <data name="SchemaTimeEstimating" xml:space="preserve"><value>calculating</value></data>

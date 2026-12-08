@@ -20,6 +20,7 @@ internal sealed partial class SchemaComparisonWindow : Window
     private readonly FirebirdSqlSyntaxColorizer _migrationColorizer;
     private readonly HashSet<Guid> _appliedTargets = [];
     private readonly DispatcherTimer _operationClock = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly Stopwatch _operationDuration = new();
     private DateTime _operationStarted;
     private CancellationTokenSource? _comparison;
     private bool _applying;
@@ -391,6 +392,7 @@ internal sealed partial class SchemaComparisonWindow : Window
     private void StartOperationClock()
     {
         _operationStarted = DateTime.Now;
+        _operationDuration.Restart();
         OperationTimestamp.IsVisible = true;
         UpdateOperationTimestamp(false);
         _operationClock.Start();
@@ -399,10 +401,12 @@ internal sealed partial class SchemaComparisonWindow : Window
     private void FinishOperationClock()
     {
         _operationClock.Stop();
+        _operationDuration.Stop();
         UpdateOperationTimestamp(true);
     }
 
     private void UpdateOperationTimestamp(bool finished) =>
         OperationTimestamp.Text = T(finished ? "SchemaOperationFinishedTime" : "SchemaOperationCurrentTime",
-            _operationStarted.ToString("G"), DateTime.Now.ToString("G"));
+            _operationStarted.ToString("G"), DateTime.Now.ToString("G"),
+            TimeSpan.FromSeconds(Math.Floor(_operationDuration.Elapsed.TotalSeconds)).ToString("c"));
 }
