@@ -252,15 +252,6 @@ public sealed class FirebirdTcpIntegrationTests
                   CONSTRAINT FK_EXISTING FOREIGN KEY (ID) REFERENCES PARENT_EXISTING (ID))
                 """);
             await Execute(to, "CREATE TABLE CHILD_EXISTING (ID INTEGER)");
-            foreach (var session in new[] { from, to })
-            {
-                await Execute(session, "CREATE TABLE FK_SWAP_PARENT (ID INTEGER NOT NULL PRIMARY KEY)");
-                await Execute(session, "CREATE TABLE FK_SWAP (A INTEGER, B INTEGER)");
-                var firstIndex = session == from ? "IX_SWAP_B" : "IX_SWAP_A";
-                var secondIndex = session == from ? "IX_SWAP_A" : "IX_SWAP_B";
-                await Execute(session, $"ALTER TABLE FK_SWAP ADD CONSTRAINT FK_SWAP_A FOREIGN KEY (A) REFERENCES FK_SWAP_PARENT (ID) USING INDEX {firstIndex}");
-                await Execute(session, $"ALTER TABLE FK_SWAP ADD CONSTRAINT FK_SWAP_B FOREIGN KEY (B) REFERENCES FK_SWAP_PARENT (ID) USING INDEX {secondIndex}");
-            }
             await Execute(from, "CREATE UNIQUE INDEX IX_UNIQUE_EXISTING ON CHILD_EXISTING (ID)");
             await Execute(from, "CREATE INDEX IX_EXPRESSION_EXISTING ON CHILD_EXISTING COMPUTED BY (COALESCE(ID, 0))");
             await Execute(from, "CREATE VIEW Z_BASE AS SELECT ID FROM CHILD");
@@ -268,7 +259,6 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(from, "CREATE EXCEPTION EX_NEW 'new exception'");
             const string createProcedure = "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN /* literal marker /* */ IF (P < 0) THEN EXCEPTION EX_NEW; R = P; SUSPEND; END";
             await Execute(from, createProcedure);
-            await Execute(from, "COMMENT ON PARAMETER P_SCHEMA.P IS 'Caller''s value; sample'");
             await Execute(from, "CREATE VIEW TRIBUTOSPAGOS AS SELECT (SELECT R FROM /* dependency */ P_SCHEMA(1)) AS R FROM RDB$DATABASE");
             await Execute(from, "CREATE VIEW Z_TRIBUTOS_REPORT AS SELECT R FROM TRIBUTOSPAGOS");
             await Execute(from, "CREATE TRIGGER TR_SCHEMA FOR CHILD ACTIVE BEFORE INSERT POSITION 0 AS BEGIN NEW.ID = COALESCE(NEW.ID, 0); END");
@@ -335,10 +325,7 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains(targetSchema.SupportsSequenceOptionsDdl
                 ? "CREATE SEQUENCE \"GEN_SCHEMA\"" : "CREATE GENERATOR \"GEN_SCHEMA\"", comparison.MigrationSql);
             Assert.Contains("CREATE EXCEPTION \"EX_NEW\"", comparison.MigrationSql);
-            Assert.Contains("ALTER EXCEPTION", comparison.MigrationSql);
-            var lastDrop = comparison.MigrationSql.LastIndexOf("DROP CONSTRAINT", StringComparison.Ordinal);
-            var firstReplacement = comparison.MigrationSql.IndexOf("ADD CONSTRAINT \"FK_SWAP_A\"", StringComparison.Ordinal);
-            Assert.True(lastDrop >= 0 && firstReplacement > lastDrop);
+            Assert.DoesNotContain("DROP", comparison.MigrationSql);
             const string nullabilityDdl = "ALTER TABLE \"EMPRESA\" ALTER COLUMN \"COD_EMP\" SET NOT NULL";
             if (targetSchema.SupportsColumnNullabilityDdl)
             {
@@ -365,7 +352,9 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("IN \"P\" INTEGER", Assert.Single(remaining, item => item.Object == SchemaObject.Procedure).SourceDefinition);
             Assert.Contains(migrated.OtherObjects, item => item.Kind == SchemaObject.Trigger && item.Name == "TR_SCHEMA");
             Assert.Contains(migrated.OtherObjects, item => item.Kind == SchemaObject.Generator && item.Name == "GEN_SCHEMA");
-            Assert.DoesNotContain(remaining, item => item.Object == SchemaObject.Exception);
+            var exception = Assert.Single(remaining, item => item.Object == SchemaObject.Exception);
+            Assert.Equal(SchemaChange.Different, exception.Change);
+            Assert.Equal("target message", exception.TargetDefinition);
             Assert.Contains("(\"LABEL\", \"ID\")", Assert.Single(migrated.OtherObjects,
                 item => item.Kind == SchemaObject.Index && item.Name == "IX_SCHEMA").Definition);
             Assert.Equal(targetSchema.SupportsColumnNullabilityDdl ? 5 : 6, remaining.Count);
@@ -374,8 +363,7 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("CREATE PROCEDURE \"P_SCHEMA\"", unblocked.MigrationSql);
             Assert.Contains("CREATE OR ALTER VIEW \"TRIBUTOSPAGOS\"", unblocked.MigrationSql);
             Assert.Contains("CREATE OR ALTER VIEW \"Z_TRIBUTOS_REPORT\"", unblocked.MigrationSql);
-            Assert.Contains("COMMENT ON PARAMETER \"P_SCHEMA\".\"P\" IS 'Caller''s value; sample'", unblocked.MigrationSql);
-            Assert.Equal(4, await FirebirdSchemaComparison.ApplyAsync(sessions, to, unblocked.MigrationSql, token));
+            Assert.Equal(3, await FirebirdSchemaComparison.ApplyAsync(sessions, to, unblocked.MigrationSql, token));
             Assert.DoesNotContain(FirebirdSchemaComparison.Compare(sourceSchema, await sessions.GetSchemaSnapshotAsync(to, token))
                 .Differences, item => item.Object == SchemaObject.View);
         }

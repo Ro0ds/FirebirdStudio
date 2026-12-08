@@ -32,8 +32,4 @@ public sealed record SchemaColumn(string Name, string Definition, string Catalog
 }
 
 public sealed record SchemaConstraint(string Name, string Type, IReadOnlyList<string> Columns, string? ReferenceTable,
-    IReadOnlyList<string> ReferenceColumns, string? UpdateRule, string? DeleteRule, string? CheckSource)
-{
-    public string? IndexName { get; init; }
-    public bool IndexDescending { get; init; }
-}
+    IReadOnlyList<string> ReferenceColumns, string? UpdateRule, string? DeleteRule, string? CheckSource);

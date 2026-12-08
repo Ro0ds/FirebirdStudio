@@ -4,7 +4,7 @@ using static FirebirdStudio.Application.Sql.FirebirdDdlPreview;
 namespace FirebirdStudio.Application.Sql;
 
 public enum SchemaChange { Missing, Different, TargetOnly, KindConflict }
-public enum SchemaObject { Table, View, Column, Constraint, Procedure, Trigger, Generator, Exception, Index, Domain, Function, ProcedureParameterComment }
+public enum SchemaObject { Table, View, Column, Constraint, Procedure, Trigger, Generator, Exception, Index, Domain, Function }
 
 public sealed record SchemaDifference(SchemaChange Change, SchemaObject Object, string Name,
     string? SourceDefinition, string? TargetDefinition, string? Sql = null, string? TableName = null)
@@ -12,7 +12,6 @@ public sealed record SchemaDifference(SchemaChange Change, SchemaObject Object, 
     public IReadOnlyList<SchemaDependency> BlockingDependencies { get; init; } = [];
     public bool IsPsql { get; init; }
     public string? ScriptIssue { get; init; }
-    internal string? PreparationSql { get; init; }
 }
 
 public sealed record SchemaDependency(SchemaObject Object, string Name, string? Column = null, int? Arguments = null,
@@ -68,11 +67,6 @@ public static class FirebirdSchemaComparison
             .Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
         var pendingViews = new List<(SchemaRelation View, SchemaRelation? Target)>();
         var deferredKeys = new List<(SchemaRelation Table, SchemaConstraint Key)>();
-        var changedForeignKeys = new List<(SchemaRelation Table, SchemaConstraint Key, SchemaConstraint Existing)>();
-        var occupiedIndexes = target.Relations.SelectMany(table => table.Constraints)
-            .Select(key => key.IndexName).OfType<string>()
-            .Concat(target.OtherObjects.Where(item => item.Kind == SchemaObject.Index).Select(item => item.Name))
-            .ToHashSet(StringComparer.Ordinal);
 
         foreach (var relation in source.Relations.OrderBy(item => item.Name, StringComparer.Ordinal))
         {
@@ -117,7 +111,7 @@ public static class FirebirdSchemaComparison
                 if (relation.RelationType != existing.RelationType)
                     differences.Add(new(SchemaChange.Different, kind, relation.Name, Describe(relation), Describe(existing)));
                 CompareColumns(relation, existing, target.SupportsColumnNullabilityDdl, differences, availableColumns);
-                CompareConstraints(relation, existing, differences, deferredKeys, changedForeignKeys);
+                CompareConstraints(relation, existing, differences, deferredKeys);
             }
         }
 
@@ -134,8 +128,7 @@ public static class FirebirdSchemaComparison
                              key.CheckSource?.StartsWith("CHECK(", StringComparison.OrdinalIgnoreCase) == true => key.CheckSource,
                 _ => null
             };
-            var index = ExplicitForeignIndex(key);
-            var sql = clause is null || !HasAvailableConstraintName(key) || (index is not null && occupiedIndexes.Contains(index)) ? null :
+            var sql = clause is null || !HasAvailableConstraintName(key) ? null :
                 $"ALTER TABLE {QuoteIdentifier(table.Name)} ADD {ConstraintPrefix(key)}{clause};";
             if (sql is not null && !HasGeneratedName(key))
                 occupiedConstraintNames.Add(key.Name);
@@ -143,32 +136,6 @@ public static class FirebirdSchemaComparison
                 availableKeys[table.Name].Add(key);
             differences.Add(new(SchemaChange.Missing, SchemaObject.Constraint,
                 $"{QuoteIdentifier(table.Name)}.{QuoteIdentifier(key.Name)}", DescribeKey(key), null, sql, table.Name));
-        }
-
-        var replaceable = changedForeignKeys.Where(item => HasReferenceKey(item.Key) &&
-            item.Key.Columns.All(column => availableColumns.Contains((item.Table.Name, column)))).ToHashSet();
-        // A replacement may reuse an index released by another replacement in the same migration.
-        while (true)
-        {
-            var releasedIndexes = replaceable.Select(item => item.Existing.IndexName).OfType<string>()
-                .ToHashSet(StringComparer.Ordinal);
-            if (replaceable.RemoveWhere(item => ExplicitForeignIndex(item.Key) is { } index &&
-                occupiedIndexes.Contains(index) && !releasedIndexes.Contains(index)) == 0)
-                break;
-        }
-        foreach (var item in changedForeignKeys)
-        {
-            var (table, key, existing) = item;
-            var quotedTable = QuoteIdentifier(table.Name);
-            var canReplace = replaceable.Contains(item);
-            differences.Add(new(SchemaChange.Different, SchemaObject.Constraint,
-                $"{quotedTable}.{QuoteIdentifier(key.Name)}", DescribeKey(key), DescribeKey(existing),
-                canReplace ? $"ALTER TABLE {quotedTable} ADD {ConstraintPrefix(key)}{DescribeKey(key)};" : null, table.Name)
-            {
-                PreparationSql = canReplace
-                    ? $"ALTER TABLE {quotedTable} DROP CONSTRAINT {QuoteIdentifier(existing.Name)};"
-                    : null
-            });
         }
 
         var availableObjects = target.OtherObjects.Select(item => new SchemaDependency(item.Kind, item.Name)).ToHashSet();
@@ -181,21 +148,9 @@ public static class FirebirdSchemaComparison
         var procedureCallErrors = new Dictionary<(SchemaObject, string), SchemaDependency[]>();
         var invalidScripts = new Dictionary<(SchemaObject, string), string>();
         var pendingObjects = new List<SchemaCatalogObject>();
-        var candidates = source.OtherObjects.Where(item =>
-            item.Kind != SchemaObject.ProcedureParameterComment &&
-            (!targetObjects.TryGetValue((item.Kind, item.Name), out var existing) ||
-            (item.Kind is SchemaObject.Procedure or SchemaObject.Exception &&
-             item.Definition != existing.Definition &&
-             item.CreateSql?.StartsWith("CREATE ", StringComparison.Ordinal) == true))).ToArray();
-        var changingProcedureInputs = candidates.Where(item => item.Kind == SchemaObject.Procedure &&
-            targetObjects.TryGetValue((item.Kind, item.Name), out var existing) &&
-            (item.InputCount != existing.InputCount || item.RequiredInputCount != existing.RequiredInputCount))
-            .Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var original in candidates)
+        foreach (var original in source.OtherObjects.Where(item => !targetObjects.ContainsKey((item.Kind, item.Name))))
         {
             var item = original;
-            if (targetObjects.ContainsKey((item.Kind, item.Name)))
-                item = item with { CreateSql = "ALTER " + item.CreateSql!["CREATE ".Length..] };
             if (item.Kind == SchemaObject.Generator && target.SupportsSequenceOptionsDdl &&
                 item.GeneratorStart is { } start && item.GeneratorIncrement is { } increment)
                 item = item with
@@ -252,9 +207,7 @@ public static class FirebirdSchemaComparison
                     objectIndex++;
                     continue;
                 }
-                targetObjects.TryGetValue((item.Kind, item.Name), out var existingObject);
-                differences.Add(new(existingObject is null ? SchemaChange.Missing : SchemaChange.Different,
-                    item.Kind, item.Name, item.Definition, existingObject?.Definition, item.CreateSql)
+                differences.Add(new(SchemaChange.Missing, item.Kind, item.Name, item.Definition, null, item.CreateSql)
                 {
                     IsPsql = item.Kind is SchemaObject.Procedure or SchemaObject.Trigger
                 });
@@ -309,22 +262,16 @@ public static class FirebirdSchemaComparison
 
         foreach (var item in source.OtherObjects.Where(item => !scheduledObjects.Contains((item.Kind, item.Name))))
         {
-            targetObjects.TryGetValue((item.Kind, item.Name), out var existing);
-            if (existing is null || item.Definition != existing.Definition)
-            {
-                var commentSql = item.Kind == SchemaObject.ProcedureParameterComment && item.Dependencies.All(dependency =>
-                    IsAvailable(dependency) &&
-                    (!candidates.Any(candidate => candidate.Kind == dependency.Object && candidate.Name == dependency.Name) ||
-                     scheduledObjects.Contains((dependency.Object, dependency.Name)))) ? item.CreateSql : null;
-                differences.Add(new(existing is null ? SchemaChange.Missing : SchemaChange.Different,
-                    item.Kind, item.Name, item.Definition, existing?.Definition, commentSql)
+            if (!targetObjects.TryGetValue((item.Kind, item.Name), out var existing))
+                differences.Add(new(SchemaChange.Missing, item.Kind, item.Name, item.Definition, null)
                 {
                     BlockingDependencies = (pendingDependencies.GetValueOrDefault((item.Kind, item.Name)) ?? item.Dependencies)
                         .Where(dependency => !IsAvailable(dependency))
                         .Concat(procedureCallErrors.GetValueOrDefault((item.Kind, item.Name)) ?? []).ToArray(),
                     ScriptIssue = invalidScripts.GetValueOrDefault((item.Kind, item.Name))
                 });
-            }
+            else if (item.Definition != existing.Definition)
+                differences.Add(new(SchemaChange.Different, item.Kind, item.Name, item.Definition, existing.Definition));
         }
         foreach (var item in target.OtherObjects.Where(item => !sourceObjects.Contains((item.Kind, item.Name))))
             differences.Add(new(SchemaChange.TargetOnly, item.Kind, item.Name, null, item.Definition));
@@ -334,9 +281,7 @@ public static class FirebirdSchemaComparison
 
         SchemaDependency? GetCallError(string name, int count)
         {
-            var routine = changingProcedureInputs.Contains(name)
-                ? knownProcedures[name]
-                : targetObjects.GetValueOrDefault((SchemaObject.Procedure, name)) ?? knownProcedures[name];
+            var routine = targetObjects.GetValueOrDefault((SchemaObject.Procedure, name)) ?? knownProcedures[name];
             return routine.InputCount is { } maximum && routine.RequiredInputCount is { } minimum &&
                 (count < minimum || count > maximum)
                 ? new SchemaDependency(SchemaObject.Procedure, name, Arguments: count,
@@ -347,9 +292,7 @@ public static class FirebirdSchemaComparison
         bool IsAvailable(SchemaDependency dependency) => dependency.Object is SchemaObject.Table or SchemaObject.View
             ? IsAvailableRelation(dependency.Name) &&
                 (dependency.Column is null || availableColumns.Contains((dependency.Name, dependency.Column)))
-            : availableObjects.Contains(dependency) &&
-                (dependency.Object != SchemaObject.Procedure || !changingProcedureInputs.Contains(dependency.Name) ||
-                 scheduledObjects.Contains((dependency.Object, dependency.Name)));
+            : availableObjects.Contains(dependency);
 
         bool HasAvailableConstraintName(SchemaConstraint key) => HasGeneratedName(key) ||
             !occupiedConstraintNames.Contains(key.Name);
@@ -369,9 +312,7 @@ public static class FirebirdSchemaComparison
 
     private static string BuildMigrationSql(IReadOnlyList<SchemaDifference> differences)
     {
-        var changes = differences.Where(item => item.PreparationSql is not null)
-            .Select(item => item with { Sql = item.PreparationSql })
-            .Concat(differences.Where(item => item.Sql is not null)).ToArray();
+        var changes = differences.Where(item => item.Sql is not null).ToArray();
         if (!changes.Any(item => item.IsPsql))
             return string.Join("\n\n", changes.Select(item => item.Sql!.TrimEnd().TrimEnd(';') + ";"));
 
@@ -447,8 +388,7 @@ public static class FirebirdSchemaComparison
     }
 
     private static void CompareConstraints(SchemaRelation source, SchemaRelation target, List<SchemaDifference> differences,
-        List<(SchemaRelation Table, SchemaConstraint Key)> deferredKeys,
-        List<(SchemaRelation Table, SchemaConstraint Key, SchemaConstraint Existing)> changedForeignKeys)
+        List<(SchemaRelation Table, SchemaConstraint Key)> deferredKeys)
     {
         var targetKeys = target.Constraints.ToDictionary(item => item.Name, StringComparer.Ordinal);
         foreach (var key in source.Constraints)
@@ -467,12 +407,7 @@ public static class FirebirdSchemaComparison
             if (!targetKeys.Remove(key.Name, out var existing))
                 deferredKeys.Add((source, key));
             else if (DescribeKey(key) != DescribeKey(existing))
-            {
-                if (key.Type == "FOREIGN KEY" && existing.Type == "FOREIGN KEY" && !HasGeneratedName(key))
-                    changedForeignKeys.Add((source, key, existing));
-                else
-                    differences.Add(new(SchemaChange.Different, SchemaObject.Constraint, name, DescribeKey(key), DescribeKey(existing), TableName: source.Name));
-            }
+                differences.Add(new(SchemaChange.Different, SchemaObject.Constraint, name, DescribeKey(key), DescribeKey(existing), TableName: source.Name));
         }
         foreach (var extra in targetKeys.Values)
             differences.Add(new(SchemaChange.TargetOnly, SchemaObject.Constraint,
@@ -494,21 +429,12 @@ public static class FirebirdSchemaComparison
     private static string Rule(string operation, string? rule) =>
         rule is "CASCADE" or "SET NULL" or "SET DEFAULT" ? $" ON {operation} {rule}" : string.Empty;
 
-    private static string? ExplicitForeignIndex(SchemaConstraint key) =>
-        key.Type == "FOREIGN KEY" && key.IndexName is { } name &&
-        !(name.StartsWith("RDB$FOREIGN", StringComparison.Ordinal) &&
-          name.AsSpan("RDB$FOREIGN".Length).IndexOfAnyExceptInRange('0', '9') < 0)
-            ? name : null;
-
     private static string DescribeKey(SchemaConstraint key) =>
         $"{key.Type} ({string.Join(", ", key.Columns.Select(QuoteIdentifier))})" +
         (key.ReferenceTable is { } table
             ? $" REFERENCES {QuoteIdentifier(table)} ({string.Join(", ", key.ReferenceColumns.Select(QuoteIdentifier))})" +
                 Rule("UPDATE", key.UpdateRule) + Rule("DELETE", key.DeleteRule) : string.Empty) +
-        (key.CheckSource is { } check ? $" {check}" : string.Empty) +
-        (ExplicitForeignIndex(key) is { } index
-            ? $" USING {(key.IndexDescending ? "DESCENDING " : "")}INDEX {QuoteIdentifier(index)}"
-            : string.Empty);
+        (key.CheckSource is { } check ? $" {check}" : string.Empty);
 
     private static string ColumnDetails(SchemaColumn column) =>
         column.CanGenerate ? column.Definition : column.Definition + "\n" + column.CatalogSignature;
