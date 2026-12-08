@@ -58,6 +58,13 @@ public sealed partial class QueryResultsView : UserControl
     public QueryResultsView()
     {
         InitializeComponent();
+        ExportResultsButton.Flyout = ResultExportDialog.CreateMenu(this, () => _currentResult is { } result
+            ? (result.Columns, _experimentalGridEnabled && _experimentalGrid is { } grid
+                ? grid.GetDisplayedRows()
+                : QueryResultsGrid.ItemsSource is IEnumerable<ResultTableRow> displayed
+                    ? displayed.Select(row => (IReadOnlyList<string>)row.Values).ToArray()
+                    : result.Rows)
+            : null);
         ClearResultsButton.Click += (_, _) => ClearRequested?.Invoke(this, EventArgs.Empty);
         NextResultPageButton.Click += (_, _) => NextPageRequested?.Invoke(this, EventArgs.Empty);
         PreviousResultPageButton.Click += (_, _) => PreviousPageRequested?.Invoke(this, EventArgs.Empty);
@@ -203,6 +210,7 @@ public sealed partial class QueryResultsView : UserControl
             _executionPlan = null;
         ExecutionPlanButton.IsVisible = _executionPlan is not null;
         var showGrid = status == Status.Completed && _currentResult is not null;
+        ExportResultsButton.IsVisible = showGrid;
         if (!showGrid)
         {
             _currentResult = null;

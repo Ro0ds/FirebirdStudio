@@ -5,7 +5,7 @@
   <Grid RowDefinitions="Auto,*" MinHeight="0">
     <Border Padding="8,3" BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1"
             Background="{DynamicResource StudioSurfaceBrush}">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
         <TextBlock x:Name="ResultsSummary" Classes="panel-title" VerticalAlignment="Center"
                    TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}" />
         <TextBlock Grid.Column="1" x:Name="ResultsElapsed" Classes="secondary" IsVisible="False"
@@ -42,6 +42,8 @@
         </StackPanel>
         <Button Grid.Column="7" x:Name="ExecutionPlanButton" Classes="action compact" IsVisible="False"
                 Content="{loc:StudioText ExecutionPlan}" />
+        <Button Grid.Column="8" x:Name="ExportResultsButton" Classes="action compact" IsVisible="False"
+                Content="{loc:StudioText ResultExportPage}" />
       </Grid>
     </Border>
     <Grid Grid.Row="1" x:Name="ResultsGridHost" Background="{DynamicResource StudioSurfaceBrush}">

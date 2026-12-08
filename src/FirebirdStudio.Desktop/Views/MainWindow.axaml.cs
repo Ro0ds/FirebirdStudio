@@ -3536,6 +3536,7 @@ public sealed partial class MainWindow : Window
             DisplayTableDataPage(inspector, page);
             inspector.Offset = offset;
             inspector.Page = page;
+            inspector.Export.IsEnabled = true;
             inspector.Previous.IsEnabled = page.HasPrevious;
             inspector.Next.IsEnabled = page.HasNext;
             var first = page.Rows.Count == 0 ? 0 : offset + 1;
