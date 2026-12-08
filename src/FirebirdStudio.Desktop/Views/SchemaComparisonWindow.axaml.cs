@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using AvaloniaEdit.Document;
+using System.Diagnostics;
 using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Desktop.Sql;
@@ -166,6 +167,9 @@ internal sealed partial class SchemaComparisonWindow : Window
         ResetResult();
         SourceBox.IsEnabled = TargetBox.IsEnabled = CompareButton.IsEnabled = false;
         ResultStatus.Text = T("SchemaReading");
+        OperationProgress.IsIndeterminate = true;
+        OperationProgress.IsVisible = true;
+        OperationDetail.IsVisible = false;
         try
         {
             var (result, document, highlighting) = await Task.Run(async () =>
@@ -215,6 +219,7 @@ internal sealed partial class SchemaComparisonWindow : Window
         finally
         {
             _comparison = null;
+            OperationProgress.IsVisible = false;
             if (!token.IsCancellationRequested)
             {
                 SourceBox.IsEnabled = TargetBox.IsEnabled = true;
@@ -296,7 +301,36 @@ internal sealed partial class SchemaComparisonWindow : Window
 
             ResultStatus.Text = T("SchemaApplying", target.ProfileName);
             ToolTip.SetTip(ResultStatus, null);
-            appliedCommands = await Task.Run(() => FirebirdSchemaComparison.ApplyAsync(_sessions, target, sql, CancellationToken.None));
+            OperationProgress.IsIndeterminate = true;
+            OperationProgress.IsVisible = true;
+            OperationDetail.Text = T("SchemaApplying", target.ProfileName);
+            OperationDetail.IsVisible = true;
+            var elapsed = Stopwatch.StartNew();
+            var lastUpdate = TimeSpan.FromMilliseconds(-250);
+            appliedCommands = await Task.Run(() => FirebirdSchemaComparison.ApplyAsync(_sessions, target, sql,
+                CancellationToken.None, progress =>
+                {
+                    var now = elapsed.Elapsed;
+                    if (!progress.Committing && progress.Completed > 0 && now - lastUpdate < TimeSpan.FromMilliseconds(250))
+                        return;
+                    lastUpdate = now;
+                    var firstLine = progress.CurrentSql?.TrimStart().Split('\n', 2)[0].Trim();
+                    if (firstLine?.Length > 100)
+                        firstLine = firstLine[..100] + "…";
+                    var remaining = progress.Completed > 0
+                        ? TimeSpan.FromSeconds(Math.Min(TimeSpan.FromDays(365).TotalSeconds,
+                            now.TotalSeconds / progress.Completed * (progress.Total - progress.Completed)))
+                        : (TimeSpan?)null;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!_applying) return;
+                        OperationProgress.IsIndeterminate = progress.Committing;
+                        OperationProgress.Value = 100.0 * progress.Completed / progress.Total;
+                        OperationDetail.Text = progress.Committing ? T("SchemaCommitting") :
+                            T("SchemaApplyProgress", progress.Completed, progress.Total, firstLine ?? "",
+                                remaining is null ? T("SchemaTimeEstimating") : FormatRemaining(remaining.Value));
+                    });
+                }));
             _appliedTargets.Add(target.ProfileId);
         }
         catch (SchemaMigrationException exception)
@@ -315,6 +349,7 @@ internal sealed partial class SchemaComparisonWindow : Window
         finally
         {
             _applying = false;
+            OperationProgress.IsVisible = OperationDetail.IsVisible = false;
             CloseButton.IsEnabled = SourceBox.IsEnabled = TargetBox.IsEnabled = true;
             CompareButton.IsEnabled = HasPair;
             ApplyButton.IsEnabled = !confirmed && CopyButton.IsEnabled;
@@ -322,5 +357,14 @@ internal sealed partial class SchemaComparisonWindow : Window
 
         if (appliedCommands is not null)
             await CompareAsync(appliedCommands);
+    }
+
+    private static string FormatRemaining(TimeSpan remaining)
+    {
+        if (remaining.TotalHours >= 1)
+            return T("SchemaTimeHours", Math.Ceiling(remaining.TotalHours));
+        if (remaining.TotalMinutes >= 1)
+            return T("SchemaTimeMinutes", Math.Ceiling(remaining.TotalMinutes));
+        return T("SchemaTimeSeconds", Math.Ceiling(remaining.TotalSeconds));
     }
 }

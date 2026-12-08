@@ -22,6 +22,8 @@
                   Classes="action compact" VerticalAlignment="Bottom" />
         </Grid>
         <TextBlock Text="{loc:StudioText SchemaScope}" TextWrapping="Wrap" Classes="secondary" />
+        <ProgressBar x:Name="OperationProgress" IsVisible="False" Height="5" Minimum="0" Maximum="100" />
+        <TextBlock x:Name="OperationDetail" IsVisible="False" Classes="secondary" TextTrimming="CharacterEllipsis" />
       </StackPanel>
     </Border>
     <Grid Grid.Row="1" Margin="16,12" ColumnDefinitions="2*,3*" ColumnSpacing="12">

@@ -19,6 +19,8 @@ public sealed record SchemaDependency(SchemaObject Object, string Name, string? 
 
 public sealed record SchemaComparisonResult(IReadOnlyList<SchemaDifference> Differences, string MigrationSql);
 
+public sealed record SchemaMigrationProgress(int Completed, int Total, string? CurrentSql, bool Committing);
+
 public sealed class SchemaMigrationException(SqlScriptCommand command, Exception cause) : Exception(cause.Message, cause)
 {
     public SqlScriptCommand Command { get; } = command;
@@ -27,7 +29,7 @@ public sealed class SchemaMigrationException(SqlScriptCommand command, Exception
 public static class FirebirdSchemaComparison
 {
     public static async Task<int> ApplyAsync(IFirebirdSessionManager sessions, ConnectionSessionInfo target,
-        string migrationSql, CancellationToken cancellationToken)
+        string migrationSql, CancellationToken cancellationToken, Action<SchemaMigrationProgress>? progress = null)
     {
         var statements = FirebirdSqlScriptParser.Parse(migrationSql, nestedBlockComments: false);
         if (statements.Count == 0 || statements.Any(item => item.Control != SqlScriptTransactionControl.None))
@@ -42,6 +44,9 @@ public static class FirebirdSchemaComparison
             await sessions.ExecuteScriptAsync(target, commands, (index, result) =>
             {
                 current = result is null ? commands[index] : null;
+                if (result is null)
+                    progress?.Invoke(new(index, statements.Count,
+                        index < statements.Count ? commands[index].Sql : null, index == statements.Count));
                 return Task.CompletedTask;
             }, cancellationToken).ConfigureAwait(false);
             return statements.Count;

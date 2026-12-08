@@ -341,7 +341,13 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("NO_SUCH_TABLE", failure.Command.Sql);
             Assert.DoesNotContain((await sessions.GetSchemaSnapshotAsync(to, token)).Relations,
                 relation => relation.Name == "ROLLBACK_TEST");
-            await FirebirdSchemaComparison.ApplyAsync(sessions, to, comparison.MigrationSql, token);
+            var progress = new List<SchemaMigrationProgress>();
+            var appliedCount = await FirebirdSchemaComparison.ApplyAsync(sessions, to, comparison.MigrationSql, token, progress.Add);
+            Assert.Equal(0, progress[0].Completed);
+            Assert.Equal(appliedCount, progress[0].Total);
+            Assert.NotNull(progress[0].CurrentSql);
+            Assert.True(progress[^1].Committing);
+            Assert.Equal(appliedCount, progress[^1].Completed);
 
             var migrated = await sessions.GetSchemaSnapshotAsync(to, token);
             var remaining = FirebirdSchemaComparison.Compare(sourceSchema, migrated).Differences;
