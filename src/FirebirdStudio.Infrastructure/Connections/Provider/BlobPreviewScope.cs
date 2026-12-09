@@ -16,20 +16,46 @@ internal sealed class BlobPreviewScope
     {
         var text = reader.GetFieldType(column) == typeof(string);
         var stream = reader.GetStream(column);
+        var exportStream = reader.GetStream(column);
         BlobPreview? preview = null;
+        string? exported = null;
         return new(reader.GetName(column), async token =>
         {
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 if (preview is not null) return preview;
-                if (!_available)
-                    throw new InvalidOperationException("The BLOB result is no longer available.");
+                EnsureAvailable();
                 await using (stream.ConfigureAwait(false))
                     return preview = await ReadAsync(stream, text).ConfigureAwait(false);
             }
             finally { _gate.Release(); }
+        }, async token =>
+        {
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (exported is not null) return exported;
+                EnsureAvailable();
+                await using (exportStream.ConfigureAwait(false))
+                {
+                    using var data = new MemoryStream();
+                    await exportStream.CopyToAsync(data, CancellationToken.None).ConfigureAwait(false);
+                    var bytes = data.GetBuffer();
+                    var length = checked((int)data.Length);
+                    return exported = text
+                        ? Encoding.UTF8.GetString(bytes, 0, length)
+                        : Convert.ToBase64String(bytes, 0, length);
+                }
+            }
+            finally { _gate.Release(); }
         });
+    }
+
+    private void EnsureAvailable()
+    {
+        if (!_available)
+            throw new InvalidOperationException("The BLOB result is no longer available. Refresh the results before exporting.");
     }
 
     public async Task<T> WhileBrowsingAsync<T>(Func<Task<T>> browse)

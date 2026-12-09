@@ -10,6 +10,9 @@ internal sealed partial class TableInspectorView : UserControl
     public TableInspectorView()
     {
         InitializeComponent();
+        Export.Flyout = ResultExportDialog.CreateMenu(this, () => Page is { } page
+            ? (page.Columns, page.Rows, ExperimentalGrid?.DisplayedRowOrder, page.Blobs, false)
+            : null);
     }
 
     public required ConnectionProfile Profile { get; init; }
@@ -32,6 +35,7 @@ internal sealed partial class TableInspectorView : UserControl
     public Grid DataHost => this.FindControl<Grid>("TableDataGridHost")!;
     public Button Previous => this.FindControl<Button>("PreviousTableDataPageButton")!;
     public Button Next => this.FindControl<Button>("NextTableDataPageButton")!;
+    public Button Export => this.FindControl<Button>("ExportTablePageButton")!;
     public TextBlock PageStatus => this.FindControl<TextBlock>("TableDataPageStatus")!;
     public ListBox Constraints => this.FindControl<ListBox>("TableConstraintsList")!;
     public TextEditor Ddl => this.FindControl<TextEditor>("TableDdlText")!;

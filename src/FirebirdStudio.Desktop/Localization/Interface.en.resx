@@ -573,4 +573,9 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="OpenBlobHint" xml:space="preserve"><value>Double-click to open the BLOB</value></data>
   <data name="BlobPreviewLimit" xml:space="preserve"><value>Preview limited to the first 64 KiB.</value></data>
   <data name="BlobReadFailed" xml:space="preserve"><value>Could not open the BLOB. {0}</value></data>
+  <data name="ResultExportPage" xml:space="preserve"><value>Export page</value></data>
+  <data name="ResultExportText" xml:space="preserve"><value>Tab-separated text (.txt)</value></data>
+  <data name="ResultExportFileName" xml:space="preserve"><value>results</value></data>
+  <data name="ResultExportFailed" xml:space="preserve"><value>Could not export results</value></data>
+  <data name="ResultExportUnavailableBlobs" xml:space="preserve"><value>Run a SELECT for these values to export their BLOB contents.</value></data>
 </root>
