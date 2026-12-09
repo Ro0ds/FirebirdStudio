@@ -1,0 +1,30 @@
+using Avalonia.Controls;
+using AvaloniaEdit;
+using FirebirdStudio.Application.Connections;
+using FirebirdStudio.Core.Connections;
+
+namespace FirebirdStudio.Desktop.Views;
+
+internal sealed partial class TableInspectorView : UserControl
+{
+    public TableInspectorView()
+    {
+        InitializeComponent();
+    }
+
+    public required ConnectionProfile Profile { get; init; }
+    public required string TableName { get; init; }
+    public int Revision { get; set; }
+    public int Offset { get; set; }
+    public DatabaseTableDataPage? Page { get; set; }
+    public ExperimentalResultsGrid? ExperimentalGrid { get; set; }
+    public TextBlock Title => this.FindControl<TextBlock>("TableDetailsTitle")!;
+    public TableView Fields => this.FindControl<TableView>("TableFieldsGrid")!;
+    public TableView Data => this.FindControl<TableView>("TableDataGrid")!;
+    public Grid DataHost => this.FindControl<Grid>("TableDataGridHost")!;
+    public Button Previous => this.FindControl<Button>("PreviousTableDataPageButton")!;
+    public Button Next => this.FindControl<Button>("NextTableDataPageButton")!;
+    public TextBlock PageStatus => this.FindControl<TextBlock>("TableDataPageStatus")!;
+    public ListBox Constraints => this.FindControl<ListBox>("TableConstraintsList")!;
+    public TextEditor Ddl => this.FindControl<TextEditor>("TableDdlText")!;
+}
