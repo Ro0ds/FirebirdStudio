@@ -199,6 +199,13 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
 
+            string? databaseCharset = null;
+            await read("SELECT RDB$CHARACTER_SET_NAME FROM RDB$DATABASE", row =>
+            {
+                databaseCharset = ReadName(row, 0);
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+
             await read("""
                 SELECT RDB$EXCEPTION_NAME, RDB$MESSAGE,
                        CAST(RDB$MESSAGE AS VARCHAR(1021) CHARACTER SET OCTETS) FROM RDB$EXCEPTIONS
@@ -206,11 +213,13 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 """, row =>
             {
                 var name = ReadName(row, 0)!;
-                var message = row.IsDBNull(1) ? string.Empty : row.GetString(1);
+                var bytes = row.IsDBNull(2) ? [] : (byte[])row.GetValue(2);
+                var (message, canGenerateSql) = FirebirdCatalogText.Decode(bytes,
+                    row.IsDBNull(1) ? string.Empty : row.GetString(1), databaseCharset);
                 objects.Add(new(SchemaObject.Exception, name, message)
                 {
-                    CatalogSignature = row.IsDBNull(2) ? null : Convert.ToHexString((byte[])row.GetValue(2)),
-                    CreateSql = message.Contains('\uFFFD') ? null :
+                    CatalogSignature = row.IsDBNull(2) ? null : Convert.ToHexString(bytes),
+                    CreateSql = !canGenerateSql ? null :
                         $"CREATE EXCEPTION {QuoteIdentifier(name)} '{message.Replace("'", "''", StringComparison.Ordinal)}'"
                 });
                 return Task.CompletedTask;
