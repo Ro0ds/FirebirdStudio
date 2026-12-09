@@ -4,6 +4,35 @@ namespace FirebirdStudio.Application.Sql;
 
 public static class FirebirdDdlPreview
 {
+    public static string WithPsqlIntroducer(string source) =>
+        string.Equals(FirebirdSqlFormatter.Tokenize(source).FirstOrDefault(token => !token.IsComment).Text,
+            "AS", StringComparison.OrdinalIgnoreCase) ? source : "AS\n" + source;
+
+    public static string NormalizeIndexExpression(string source)
+    {
+        var expression = source.Trim();
+        while (expression.StartsWith('(') && expression.EndsWith(')'))
+        {
+            var tokens = FirebirdSqlFormatter.Tokenize(expression);
+            var depth = 0;
+            var matchingClose = -1;
+            for (var index = 0; index < tokens.Count; index++)
+            {
+                if (tokens[index].Text == "(")
+                    depth++;
+                else if (tokens[index].Text == ")" && --depth == 0)
+                {
+                    matchingClose = index;
+                    break;
+                }
+            }
+            if (matchingClose != tokens.Count - 1)
+                break;
+            expression = expression[1..^1].Trim();
+        }
+        return expression;
+    }
+
     public static string FormatSource(string kind, string? source) => kind switch
     {
         "View source" => FirebirdSqlFormatter.Format(source),
@@ -150,6 +179,6 @@ public static class FirebirdDdlPreview
         return part is null ? null : part[(prefix.Length + 1)..].Trim();
     }
 
-    private static string QuoteIdentifier(string identifier) =>
+    public static string QuoteIdentifier(string identifier) =>
         "\"" + identifier.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 }

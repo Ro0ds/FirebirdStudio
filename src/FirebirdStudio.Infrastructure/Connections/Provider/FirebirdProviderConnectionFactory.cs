@@ -34,6 +34,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 "'; type: ' || COALESCE(CAST(RDB$TRIGGER_TYPE AS VARCHAR(10)), '?') || '; inactive: ' || " +
                 "COALESCE(CAST(RDB$TRIGGER_INACTIVE AS VARCHAR(1)), '?')",
                 "FROM RDB$TRIGGERS WHERE " + UserObjectsFilter),
+            ("Generators", "TRIM(RDB$GENERATOR_NAME), 'Generator'",
+                "FROM RDB$GENERATORS WHERE " + UserObjectsFilter),
             ("Indexes", "TRIM(RDB$INDEX_NAME), 'Relation: ' || COALESCE(TRIM(RDB$RELATION_NAME), '(expression)') || " +
                 "'; segments: ' || COALESCE(CAST(RDB$SEGMENT_COUNT AS VARCHAR(10)), '?') || '; unique: ' || " +
                 "COALESCE(CAST(RDB$UNIQUE_FLAG AS VARCHAR(1)), '0') || '; inactive: ' || " +
@@ -91,16 +93,24 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 }).ToArray();
         }
 
-        public async Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataPageAsync(
-            string category, int offset, int pageSize, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataCategoryAsync(
+            string category, CancellationToken cancellationToken) =>
+            ReadMetadataObjectsAsync(category, 0, null, cancellationToken);
+
+        public Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataPageAsync(
+            string category, int offset, int pageSize, CancellationToken cancellationToken) =>
+            ReadMetadataObjectsAsync(category, offset, pageSize, cancellationToken);
+
+        private async Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataObjectsAsync(
+            string category, int offset, int? pageSize, CancellationToken cancellationToken)
         {
             if (string.Equals(category, "NativeFunctions", StringComparison.OrdinalIgnoreCase))
             {
                 var names = NativeFunctionNames();
-                var page = names.Skip(offset).Take(pageSize).Select(NativeFunction).ToList();
-                if (offset + pageSize < names.Length)
-                    page.Add(new DatabaseMetadataObject("__LoadMore", $"Load next {pageSize}…", category,
-                        (offset + pageSize).ToString(CultureInfo.InvariantCulture)));
+                var page = (pageSize is { } size ? names.Skip(offset).Take(size) : names).Select(NativeFunction).ToList();
+                if (pageSize is { } count && offset + count < names.Length)
+                    page.Add(new DatabaseMetadataObject("__LoadMore", $"Load next {count}…", category,
+                        (offset + count).ToString(CultureInfo.InvariantCulture)));
                 return page;
             }
             var categories = IsCatalogFunction(category)
@@ -111,21 +121,25 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
             if (definition.Kind is null)
                 return Array.Empty<DatabaseMetadataObject>();
 
-            var firstRow = checked(offset + 1);
-            var lastRow = checked(offset + pageSize + 1);
-            var sql = $"SELECT {definition.Projection} {definition.Source} ORDER BY 1 ROWS {firstRow} TO {lastRow}";
-            var result = new List<DatabaseMetadataObject>(pageSize + 1);
+            var sql = $"SELECT {definition.Projection} {definition.Source} ORDER BY 1";
+            if (pageSize is { } limit)
+            {
+                var firstRow = checked(offset + 1);
+                var lastRow = checked(offset + limit + 1);
+                sql += $" ROWS {firstRow} TO {lastRow}";
+            }
+            var result = new List<DatabaseMetadataObject>();
             await using var command = CreateCommand(sql);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 var name = reader.IsDBNull(0) ? string.Empty : reader.GetString(0).Trim();
                 if (name.Length == 0) continue;
-                if (result.Count == pageSize)
+                if (pageSize is { } count && result.Count == count)
                 {
                     result.Add(new DatabaseMetadataObject(
-                        "__LoadMore", $"Load next {pageSize}…", category,
-                        (offset + pageSize).ToString(CultureInfo.InvariantCulture)));
+                        "__LoadMore", $"Load next {count}…", category,
+                        (offset + count).ToString(CultureInfo.InvariantCulture)));
                     break;
                 }
                 result.Add(new DatabaseMetadataObject(definition.Kind, name, null,
@@ -155,6 +169,9 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 "UNION ALL " +
                 "SELECT CAST('Triggers' AS VARCHAR(16)), TRIM(RDB$TRIGGER_NAME), CAST(NULL AS VARCHAR(63)), " +
                 "CAST('Trigger' AS VARCHAR(255)) FROM RDB$TRIGGERS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 " +
+                "UNION ALL " +
+                "SELECT CAST('Generators' AS VARCHAR(16)), TRIM(RDB$GENERATOR_NAME), CAST(NULL AS VARCHAR(63)), " +
+                "CAST('Generator' AS VARCHAR(255)) FROM RDB$GENERATORS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 " +
                 "UNION ALL " +
                 "SELECT CAST('Indexes' AS VARCHAR(16)), TRIM(RDB$INDEX_NAME), CAST(NULL AS VARCHAR(63)), " +
                 "CAST('Index' AS VARCHAR(255)) FROM RDB$INDICES WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0 " +

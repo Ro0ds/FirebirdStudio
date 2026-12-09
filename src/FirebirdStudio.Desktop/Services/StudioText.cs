@@ -33,6 +33,7 @@ internal static class StudioText
         "Column" => T("Columns"),
         "Tables" or DatabaseMetadataObject.SystemTablesKind or "Views" or "Procedures" or "Triggers" or "Indexes" or "Domains" or
             "Functions" or "Udfs" or "NativeFunctions" => T(category),
+        "Generators" => T("SchemaGenerators"),
         _ => category
     };
 }

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
 
@@ -43,12 +44,12 @@ internal sealed class FirebirdSqlSyntaxColorizer(Func<bool> isDarkTheme) : Docum
     private static readonly Regex QuotedIdentifierRegex = new(
         @"""(?:""""|[^""])*""",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
-    private static readonly IBrush DarkKeywordBrush = new SolidColorBrush(Color.Parse("#569CD6"));
-    private static readonly IBrush LightKeywordBrush = new SolidColorBrush(Color.Parse("#000080"));
-    private static readonly IBrush DarkAliasBrush = new SolidColorBrush(Color.Parse("#4EC9B0"));
-    private static readonly IBrush LightAliasBrush = new SolidColorBrush(Color.Parse("#006B55"));
-    private static readonly IBrush DarkObjectBrush = new SolidColorBrush(Color.Parse("#D7BA7D"));
-    private static readonly IBrush LightObjectBrush = new SolidColorBrush(Color.Parse("#795E26"));
+    private static readonly IBrush DarkKeywordBrush = new ImmutableSolidColorBrush(Color.Parse("#569CD6"));
+    private static readonly IBrush LightKeywordBrush = new ImmutableSolidColorBrush(Color.Parse("#000080"));
+    private static readonly IBrush DarkAliasBrush = new ImmutableSolidColorBrush(Color.Parse("#4EC9B0"));
+    private static readonly IBrush LightAliasBrush = new ImmutableSolidColorBrush(Color.Parse("#006B55"));
+    private static readonly IBrush DarkObjectBrush = new ImmutableSolidColorBrush(Color.Parse("#D7BA7D"));
+    private static readonly IBrush LightObjectBrush = new ImmutableSolidColorBrush(Color.Parse("#795E26"));
     private static readonly Regex AliasAfterAsRegex = new(
         """\bAS\s+(?<alias>"(?:[^"]|"")*"|[A-Za-z_][\w$]*)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -65,20 +66,29 @@ internal sealed class FirebirdSqlSyntaxColorizer(Func<bool> isDarkTheme) : Docum
         """\b(?:SELECT|WHERE|AND|OR|BY|SET|ON|HAVING|RETURNING)\s+(?<field>"(?:""|[^"])*"|[A-Za-z_][\w$]*)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    private string? _cachedDocumentText;
-    private string? _maskedDocumentText;
-    private string? _keywordDocumentText;
-    private HashSet<(int Start, int Length)> _aliasRanges = [];
-    private HashSet<string> _aliasNames = new(StringComparer.OrdinalIgnoreCase);
-    private HashSet<(int Start, int Length)> _objectRanges = [];
+    internal sealed record Highlighting(string KeywordText, (int Start, int Length)[] Objects,
+        (int Start, int Length)[] Aliases);
+
+    private TextDocument? _cachedDocument;
+    private ITextSourceVersion? _cachedVersion;
+    private Highlighting? _highlighting;
+
+    internal void UsePreparedHighlighting(TextDocument document, Highlighting? highlighting)
+    {
+        _cachedDocument = document;
+        _cachedVersion = document.Version;
+        _highlighting = highlighting;
+    }
 
     protected override void ColorizeLine(DocumentLine line)
     {
-        var documentText = CurrentContext.Document.Text;
-        if (!string.Equals(documentText, _cachedDocumentText, StringComparison.Ordinal))
-            RefreshCache(documentText);
+        var document = CurrentContext.Document;
+        if (_highlighting is null || !ReferenceEquals(document, _cachedDocument) ||
+            !ReferenceEquals(document.Version, _cachedVersion))
+            UsePreparedHighlighting(document, Prepare(document.Text));
 
-        var lineText = _keywordDocumentText!.Substring(line.Offset, line.Length);
+        var highlighting = _highlighting!;
+        var lineText = highlighting.KeywordText.Substring(line.Offset, line.Length);
         var keywordBrush = isDarkTheme() ? DarkKeywordBrush : LightKeywordBrush;
         var aliasBrush = isDarkTheme() ? DarkAliasBrush : LightAliasBrush;
         var objectBrush = isDarkTheme() ? DarkObjectBrush : LightObjectBrush;
@@ -96,100 +106,111 @@ internal sealed class FirebirdSqlSyntaxColorizer(Func<bool> isDarkTheme) : Docum
             });
         }
 
-        foreach (var objectRange in _objectRanges)
+        PaintRanges(highlighting.Objects, objectBrush);
+        PaintRanges(highlighting.Aliases, aliasBrush);
+
+        void PaintRanges((int Start, int Length)[] ranges, IBrush brush)
         {
-            if (objectRange.Start < line.Offset || objectRange.Start + objectRange.Length > line.Offset + line.Length)
-                continue;
-
-            ChangeLinePart(objectRange.Start, objectRange.Start + objectRange.Length,
-                element => element.TextRunProperties.SetForegroundBrush(objectBrush));
-        }
-
-        foreach (var alias in _aliasRanges)
-        {
-            if (alias.Start < line.Offset || alias.Start + alias.Length > line.Offset + line.Length)
-                continue;
-
-            ChangeLinePart(alias.Start, alias.Start + alias.Length,
-                element => element.TextRunProperties.SetForegroundBrush(aliasBrush));
+            var lineEnd = line.EndOffset;
+            for (var index = FirstRangeAtOrAfter(ranges, line.Offset);
+                 index < ranges.Length && ranges[index].Start < lineEnd; index++)
+            {
+                var (start, length) = ranges[index];
+                if (start + length <= lineEnd)
+                    ChangeLinePart(start, start + length, element => element.TextRunProperties.SetForegroundBrush(brush));
+            }
         }
     }
 
-    private void RefreshCache(string documentText)
+    private static int FirstRangeAtOrAfter((int Start, int Length)[] ranges, int offset)
     {
-        _cachedDocumentText = documentText;
-        _maskedDocumentText = MaskRegex.Replace(documentText, match => new string(' ', match.Length));
-        _keywordDocumentText = QuotedIdentifierRegex.Replace(
-            _maskedDocumentText, match => new string(' ', match.Length));
-        _aliasRanges = [];
-        _aliasNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _objectRanges = [];
+        var left = 0;
+        var right = ranges.Length;
+        while (left < right)
+        {
+            var middle = left + (right - left) / 2;
+            if (ranges[middle].Start < offset)
+                left = middle + 1;
+            else
+                right = middle;
+        }
+        return left;
+    }
 
-        AddAliases(AliasAfterAsRegex.Matches(_maskedDocumentText));
-        foreach (Match relation in RelationRegex.Matches(_maskedDocumentText))
+    internal static Highlighting Prepare(string documentText, CancellationToken cancellationToken = default)
+    {
+        var maskedText = MaskRegex.Replace(documentText, match => new string(' ', match.Length));
+        var keywordText = QuotedIdentifierRegex.Replace(maskedText, match => new string(' ', match.Length));
+        var aliases = new HashSet<(int Start, int Length)>();
+        var aliasNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var objects = new HashSet<(int Start, int Length)>();
+        var declarations = AliasAfterAsRegex.Matches(maskedText).Select(match => match.Groups["alias"]).ToList();
+        foreach (Match relation in RelationRegex.Matches(maskedText))
         {
             AddObjectRange(relation.Groups["table"]);
-            AddAlias(relation.Groups["alias"]);
+            if (relation.Groups["alias"] is { Success: true } alias)
+                declarations.Add(alias);
         }
 
-        foreach (Match usage in AliasUsageRegex.Matches(_maskedDocumentText))
+        // Walk parenthesis scopes once, including for scripts with many AS clauses.
+        var scopes = new Stack<bool>();
+        var activeCasts = 0;
+        var scanned = 0;
+        foreach (var declaration in declarations.OrderBy(group => group.Index))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            while (scanned < declaration.Index)
+            {
+                if (keywordText[scanned] == '(')
+                {
+                    var cast = FollowsCastKeyword(keywordText.AsSpan(0, scanned));
+                    scopes.Push(cast);
+                    if (cast)
+                        activeCasts++;
+                }
+                else if (keywordText[scanned] == ')' && scopes.TryPop(out var cast) && cast)
+                    activeCasts--;
+                scanned++;
+            }
+            var name = UnquoteIdentifier(declaration.Value);
+            if (activeCasts != 0 || ReservedSet.Contains(name))
+                continue;
+            aliasNames.Add(name);
+            aliases.Add((declaration.Index, declaration.Length));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (Match usage in AliasUsageRegex.Matches(maskedText))
         {
             var alias = usage.Groups["alias"];
-            if (_aliasNames.Contains(UnquoteIdentifier(alias.Value)))
-                _aliasRanges.Add((alias.Index, alias.Length));
+            if (aliasNames.Contains(UnquoteIdentifier(alias.Value)))
+                aliases.Add((alias.Index, alias.Length));
         }
 
-        foreach (Match field in QualifiedFieldRegex.Matches(_maskedDocumentText))
+        foreach (Match field in QualifiedFieldRegex.Matches(maskedText))
             AddObjectRange(field.Groups["field"]);
-        foreach (Match field in ClauseFieldRegex.Matches(_maskedDocumentText))
+        foreach (Match field in ClauseFieldRegex.Matches(maskedText))
             AddObjectRange(field.Groups["field"]);
+
+        return new Highlighting(keywordText, objects.OrderBy(range => range.Start).ToArray(),
+            aliases.OrderBy(range => range.Start).ToArray());
+
+        void AddObjectRange(Group group)
+        {
+            if (group.Success && !ReservedSet.Contains(UnquoteIdentifier(group.Value)))
+                objects.Add((group.Index, group.Length));
+        }
     }
 
-    private void AddAliases(MatchCollection matches)
+    private static bool FollowsCastKeyword(ReadOnlySpan<char> text)
     {
-        foreach (Match match in matches)
-            AddAlias(match.Groups["alias"]);
-    }
-
-    private void AddAlias(Group group)
-    {
-        if (!group.Success || IsInsideCastExpression(group.Index))
-            return;
-
-        var alias = UnquoteIdentifier(group.Value);
-        if (ReservedSet.Contains(alias))
-            return;
-
-        _aliasNames.Add(alias);
-        _aliasRanges.Add((group.Index, group.Length));
-    }
-
-    private void AddObjectRange(Group group)
-    {
-        if (!group.Success || ReservedSet.Contains(UnquoteIdentifier(group.Value)))
-            return;
-
-        _objectRanges.Add((group.Index, group.Length));
+        text = text.TrimEnd();
+        return text.EndsWith("CAST", StringComparison.OrdinalIgnoreCase) &&
+            (text.Length == 4 || !(char.IsLetterOrDigit(text[^5]) || text[^5] is '_' or '$'));
     }
 
     private static string UnquoteIdentifier(string identifier) =>
         identifier.Length >= 2 && identifier[0] == '"' && identifier[^1] == '"'
             ? identifier[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal)
             : identifier;
-
-    private bool IsInsideCastExpression(int offset)
-    {
-        var openParentheses = new Stack<int>();
-        for (var index = 0; index < offset; index++)
-        {
-            if (_maskedDocumentText![index] == '(')
-                openParentheses.Push(index);
-            else if (_maskedDocumentText[index] == ')' && openParentheses.Count > 0)
-                openParentheses.Pop();
-        }
-
-        return openParentheses.Any(openOffset =>
-            Regex.IsMatch(_maskedDocumentText![..openOffset], @"\bCAST\s*$",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
-    }
 }

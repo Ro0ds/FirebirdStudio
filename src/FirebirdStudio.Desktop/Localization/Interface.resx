@@ -168,7 +168,7 @@
   <data name="FilterSearchType" xml:space="preserve"><value>Filtrar resultados por tipo</value></data>
   <data name="FirebirdDatabaseFiles" xml:space="preserve"><value>Arquivos de banco Firebird (.fdb, .gdb)</value></data>
   <data name="FirebirdProvider" xml:space="preserve"><value>Provedor do Firebird</value></data>
-  <data name="FirstObjectsLoaded" xml:space="preserve"><value>Até {0} objetos foram carregados por categoria de '{1}'. Role uma categoria expandida para carregar mais lotes automaticamente.</value></data>
+  <data name="MetadataObjectsLoaded" xml:space="preserve"><value>Objetos do banco '{0}' carregados.</value></data>
   <data name="FirstRow" xml:space="preserve"><value>Primeira linha</value></data>
   <data name="FormatSql" xml:space="preserve"><value>Formatar SQL</value></data>
   <data name="FormatSqlShortcut" xml:space="preserve"><value>Formatar SQL (Ctrl+Shift+F)</value></data>
@@ -184,7 +184,7 @@
   <data name="Indexes" xml:space="preserve"><value>Índices</value></data>
   <data name="Information" xml:space="preserve"><value>Informação</value></data>
   <data name="InitialMetadataFailed" xml:space="preserve"><value>Falha no carregamento inicial de metadados de: {0}.</value></data>
-  <data name="InitialMetadataLoaded" xml:space="preserve"><value>Carga inicial concluída para {0} categorias. Os demais objetos são carregados em lotes de {1}.</value></data>
+  <data name="MetadataCategoriesLoaded" xml:space="preserve"><value>Todos os objetos de {0} categorias foram carregados.</value></data>
   <data name="InstallRestart" xml:space="preserve"><value>Instalar e reiniciar</value></data>
   <data name="InterfaceLanguage" xml:space="preserve"><value>Idioma da interface</value></data>
   <data name="InvalidDatabaseExtension" xml:space="preserve"><value>Selecione um arquivo de banco Firebird com extensão .GDB ou .FDB.</value></data>
@@ -203,7 +203,7 @@
   <data name="LoadingCompletionDomains" xml:space="preserve"><value>Carregando domínios para completar tipos…</value></data>
   <data name="LoadingCompletionMetadata" xml:space="preserve"><value>Carregando metadados para completar SQL…</value></data>
   <data name="LoadingConnections" xml:space="preserve"><value>Carregando conexões salvas…</value></data>
-  <data name="LoadingFirstMetadata" xml:space="preserve"><value>Carregando os primeiros 200 objetos de cada categoria em segundo plano. A janela continua responsiva e as consultas podem aguardar brevemente a leitura dos metadados.</value></data>
+  <data name="LoadingFirstMetadata" xml:space="preserve"><value>Carregando objetos do banco em segundo plano.</value></data>
   <data name="LoadingHistory" xml:space="preserve"><value>Carregamento do histórico de consultas</value></data>
   <data name="LoadingMetadataDetails" xml:space="preserve"><value>Carregamento dos detalhes de '{1}' ({0})</value></data>
   <data name="LoadingMoreObjects" xml:space="preserve"><value>Carregando os próximos {0} objetos de {1}…</value></data>
@@ -262,7 +262,6 @@
   <data name="ObjectTree" xml:space="preserve"><value>Árvore de objetos do banco</value></data>
   <data name="ObjectsAndColumns" xml:space="preserve"><value>objetos e colunas do banco</value></data>
   <data name="ObjectsLoadFailed" xml:space="preserve"><value>Falha ao carregar objetos. Use Atualizar para tentar novamente.</value></data>
-  <data name="ObjectsLoadInBatches" xml:space="preserve"><value>Objetos carregados em lotes de {0}</value></data>
   <data name="ObjectsMatchingTerm" xml:space="preserve"><value>Resultados para '{2}' na busca por {1}: {0:N0}.</value></data>
   <data name="ObjectsSearchFailed" xml:space="preserve"><value>Falha na busca de objetos. Use Atualizar para tentar novamente.</value></data>
   <data name="Offline" xml:space="preserve"><value>Desconectado</value></data>
@@ -307,7 +306,7 @@
   <data name="PasswordSaved" xml:space="preserve"><value>Conectado. Senha salva no cofre de credenciais do sistema.</value></data>
   <data name="Performance" xml:space="preserve"><value>Desempenho</value></data>
   <data name="PerformanceInitialMetadata" xml:space="preserve"><value>Carga inicial do catálogo · {0:N0} categorias · {1:N0} ms nas contagens</value></data>
-  <data name="PerformanceMetadataPage" xml:space="preserve"><value>Página do catálogo · {0} · deslocamento {1:N0} · {2:N0} objetos</value></data>
+  <data name="PerformanceMetadataCategory" xml:space="preserve"><value>Categoria do catálogo · {0} · {1:N0} objetos</value></data>
   <data name="PerformanceMetadataSearch" xml:space="preserve"><value>Busca no catálogo · {0} · {1:N0} resultados</value></data>
   <data name="PerformanceSample" xml:space="preserve"><value>{0}&#10;Total {1:N0} ms · Espera pelos dados {2:N0} ms · Interface e outras etapas {3:N0} ms&#10;Memória residente {4:N1} → {5:N1} MiB · pico amostrado {6:N1} MiB&#10;Maior atraso estimado da interface {7:N0} ms</value></data>
   <data name="PerformanceSqlResults" xml:space="preserve"><value>Resultados SQL · {0:N0} linhas × {1:N0} colunas</value></data>
@@ -572,6 +571,79 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="QueueElapsedHint" xml:space="preserve"><value>Tempo decorrido</value></data>
   <data name="HistoryCurrentTab" xml:space="preserve"><value>Aba atual</value></data>
   <data name="HistoryAllTabs" xml:space="preserve"><value>Histórico geral</value></data>
+  <data name="CompareSchemas" xml:space="preserve"><value>Comparar schemas</value></data>
+  <data name="SchemaMigrationWarning" xml:space="preserve"><value>Uma migração está em andamento no banco da conexão {0}. Operações simultâneas podem afetar a migração.</value></data>
+  <data name="SchemaMigrationCloseWarning" xml:space="preserve"><value>Aguarde a migração de {0} terminar para fechar o aplicativo.</value></data>
+  <data name="SchemaShowMigration" xml:space="preserve"><value>Ver migração</value></data>
+  <data name="SchemaSource" xml:space="preserve"><value>Origem</value></data>
+  <data name="SchemaTarget" xml:space="preserve"><value>Destino</value></data>
+  <data name="SchemaCompare" xml:space="preserve"><value>Comparar</value></data>
+  <data name="SchemaScope" xml:space="preserve"><value>Compare tabelas, views, procedures, triggers, generators, exceptions e índices de dois bancos conectados.</value></data>
+  <data name="SchemaGenerators" xml:space="preserve"><value>Generators</value></data>
+  <data name="SchemaExceptions" xml:space="preserve"><value>Exceptions</value></data>
+  <data name="SchemaObjectProcedure" xml:space="preserve"><value>Procedure</value></data>
+  <data name="SchemaObjectTrigger" xml:space="preserve"><value>Trigger</value></data>
+  <data name="SchemaObjectGenerator" xml:space="preserve"><value>Generator</value></data>
+  <data name="SchemaObjectException" xml:space="preserve"><value>Exception</value></data>
+  <data name="SchemaObjectIndex" xml:space="preserve"><value>Índice</value></data>
+  <data name="SchemaDefinitions" xml:space="preserve"><value>Definições</value></data>
+  <data name="SchemaMigrationSql" xml:space="preserve"><value>SQL de migração</value></data>
+  <data name="SchemaReviewSql" xml:space="preserve"><value>Revise o script antes de executá-lo no destino. As diferenças marcadas para revisão exigem alterações manuais.</value></data>
+  <data name="SchemaCopySql" xml:space="preserve"><value>Copiar SQL de migração</value></data>
+  <data name="SchemaSqlCopied" xml:space="preserve"><value>SQL de migração copiado</value></data>
+  <data name="SchemaReady" xml:space="preserve"><value>Pronto para comparar</value></data>
+  <data name="SchemaSelectPair" xml:space="preserve"><value>Selecione duas conexões ativas diferentes.</value></data>
+  <data name="SchemaReading" xml:space="preserve"><value>Lendo schemas…</value></data>
+  <data name="SchemaNoDifferences" xml:space="preserve"><value>Nenhuma diferença nos objetos comparados.</value></data>
+  <data name="SchemaDifferenceCount" xml:space="preserve"><value>Diferenças {0} · Com SQL {1}</value></data>
+  <data name="SchemaCompareFailed" xml:space="preserve"><value>A comparação falhou. {0}</value></data>
+  <data name="SchemaDifference" xml:space="preserve"><value>{0} · {1} · {2} · {3}</value></data>
+  <data name="SchemaApplyProgress" xml:space="preserve"><value>{0} de {1} comandos · {2} · Tempo restante estimado: {3}</value></data>
+  <data name="SchemaOperationCurrentTime" xml:space="preserve"><value>Início: {0} · Agora: {1} · Duração: {2}</value></data>
+  <data name="SchemaOperationFinishedTime" xml:space="preserve"><value>Início: {0} · Fim: {1} · Duração: {2}</value></data>
+  <data name="SchemaMigrationTimestamp" xml:space="preserve"><value>Migração · {0}</value></data>
+  <data name="SchemaCommitting" xml:space="preserve"><value>Confirmando a migração no banco de destino…</value></data>
+  <data name="SchemaTimeEstimating" xml:space="preserve"><value>calculando</value></data>
+  <data name="SchemaTimeSeconds" xml:space="preserve"><value>{0} s</value></data>
+  <data name="SchemaTimeMinutes" xml:space="preserve"><value>{0} min</value></data>
+  <data name="SchemaTimeHours" xml:space="preserve"><value>{0} h</value></data>
+  <data name="SchemaManual" xml:space="preserve"><value>Revisar</value></data>
+  <data name="SchemaParameterComments" xml:space="preserve"><value>Descrições de parâmetros</value></data>
+  <data name="SchemaObjectProcedureParameterComment" xml:space="preserve"><value>Descrição de parâmetro</value></data>
+  <data name="SchemaPreviousChange" xml:space="preserve"><value>Anterior</value></data>
+  <data name="SchemaNextChange" xml:space="preserve"><value>Próxima</value></data>
+  <data name="SchemaChangePosition" xml:space="preserve"><value>Diferença {0} de {1}</value></data>
+  <data name="SchemaSqlAvailable" xml:space="preserve"><value>SQL disponível</value></data>
+  <data name="SchemaChangeMissing" xml:space="preserve"><value>Ausente no destino</value></data>
+  <data name="SchemaChangeDifferent" xml:space="preserve"><value>Diferente</value></data>
+  <data name="SchemaChangeTargetOnly" xml:space="preserve"><value>Só no destino</value></data>
+  <data name="SchemaChangeKindConflict" xml:space="preserve"><value>Conflito de tipo de objeto</value></data>
+  <data name="SchemaObjectTable" xml:space="preserve"><value>Tabela</value></data>
+  <data name="SchemaObjectView" xml:space="preserve"><value>View</value></data>
+  <data name="SchemaObjectColumn" xml:space="preserve"><value>Coluna</value></data>
+  <data name="SchemaObjectConstraint" xml:space="preserve"><value>Constraint</value></data>
+  <data name="SchemaApplySql" xml:space="preserve"><value>Aplicar SQL</value></data>
+  <data name="SchemaApplyConfirm" xml:space="preserve"><value>Aplicar a migração gerada em “{0}”? O Firebird confirma as alterações em conjunto se todo o script for executado com sucesso.</value></data>
+  <data name="SchemaApplying" xml:space="preserve"><value>Aplicando a migração em {0}…</value></data>
+  <data name="SchemaApplyFailed" xml:space="preserve"><value>Falha ao aplicar a migração. {0}</value></data>
+  <data name="SchemaApplyFailedAtLine" xml:space="preserve"><value>Falha na migração na linha {0}. {1}</value></data>
+  <data name="SchemaApplyChecked" xml:space="preserve"><value>Aplicados {0} comandos SQL. Restam {1} diferenças.</value></data>
+  <data name="SchemaApplyCheckFailed" xml:space="preserve"><value>Comandos SQL aplicados {0}. A nova comparação falhou. {1}</value></data>
+
+  <data name="SchemaObjectDomain" xml:space="preserve"><value>Domínio</value></data>
+  <data name="SchemaObjectFunction" xml:space="preserve"><value>Função</value></data>
+  <data name="SchemaFlatView" xml:space="preserve"><value>Mostrar lista simples</value></data>
+  <data name="SchemaGroupCount" xml:space="preserve"><value>{0} ({1})</value></data>
+  <data name="SchemaDependencyPending" xml:space="preserve"><value>Dependência pendente</value></data>
+  <data name="SchemaDependencyDetails" xml:space="preserve"><value>O plano de migração não conseguiu disponibilizar estes pré-requisitos. {0}</value></data>
+  <data name="SchemaIncompatibleProcedureCall" xml:space="preserve"><value>A chamada passa {1} argumentos para {0}, que espera {2}</value></data>
+  <data name="SchemaPendingOnly" xml:space="preserve"><value>Mostrar diferenças sem SQL</value></data>
+  <data name="SchemaPendingCount" xml:space="preserve"><value>Mostrar diferenças sem SQL ({0})</value></data>
+  <data name="SchemaObjectAbsent" xml:space="preserve"><value>Objeto ausente</value></data>
+  <data name="SchemaManualDetails" xml:space="preserve"><value>Esta diferença ficou sem SQL gerado. Revise as definições abaixo.</value></data>
+  <data name="SchemaTargetOnlyReview" xml:space="preserve"><value>Este objeto existe só no destino. A remoção exige revisão.</value></data>
+  <data name="SchemaMigrationCounts" xml:space="preserve"><value>Diferenças com SQL {0} · Sem SQL {1}. Veja os detalhes na lista de diferenças.</value></data>
+  <data name="SchemaInvalidCatalogSource" xml:space="preserve"><value>Não foi possível gerar o SQL de migração. {0}</value></data>
   <data name="OpenBlobHint" xml:space="preserve"><value>Dê duplo clique para abrir o BLOB</value></data>
   <data name="BlobPreviewLimit" xml:space="preserve"><value>Prévia limitada aos primeiros 64 KiB.</value></data>
   <data name="BlobReadFailed" xml:space="preserve"><value>Não foi possível abrir o BLOB. {0}</value></data>

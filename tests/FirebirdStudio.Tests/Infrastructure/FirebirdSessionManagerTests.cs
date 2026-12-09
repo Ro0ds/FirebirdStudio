@@ -1,4 +1,5 @@
 using FirebirdSql.Data.FirebirdClient;
+using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Infrastructure.Connections;
 using FirebirdStudio.Core.Database;
 using FirebirdStudio.Infrastructure.Connections.Provider;
@@ -271,6 +272,7 @@ public sealed class FirebirdSessionManagerTests
 
         Assert.Equal(objectCount, actual.Count);
         Assert.Equal(expected.Select(item => item.Name), actual.Select(item => item.Name));
+        Assert.Equal(expected, await manager.GetMetadataCategoryAsync(profile.Id, "Domains"));
     }
 
     [Fact]
@@ -471,6 +473,8 @@ public sealed class FirebirdSessionManagerTests
 
     private sealed class FakeConnection(FakeConnectionFactory owner) : IFirebirdProviderConnection
     {
+        public Task<DatabaseSchemaSnapshot> ReadSchemaSnapshotAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new DatabaseSchemaSnapshot([]));
         public bool IsDisposed { get; private set; }
         public int DisposeAttempts { get; private set; }
         public Exception? DisposeException { get; set; } = owner.DisposeException;
@@ -489,6 +493,14 @@ public sealed class FirebirdSessionManagerTests
             IReadOnlyList<DatabaseMetadataObject> page = owner.Metadata
                 .Where(item => item.Kind == category).Skip(offset).Take(pageSize).ToArray();
             return Task.FromResult(page);
+        }
+
+        public Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataCategoryAsync(
+            string category, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<DatabaseMetadataObject> objects = owner.Metadata.Where(item => item.Kind == category).ToArray();
+            return Task.FromResult(objects);
         }
 
         public Task<IReadOnlyList<DatabaseMetadataObject>> SearchMetadataAsync(

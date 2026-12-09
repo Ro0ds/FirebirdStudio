@@ -11,6 +11,7 @@ internal static class FirebirdDbConnectionFactory
     private const string ProviderResource = "FirebirdStudio.FirebirdClient.dll";
     private static readonly ConcurrentDictionary<string, Lazy<Type>> EmbeddedProviders = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private static readonly object NativeSearchPathLock = new();
 
     public static DbConnection Create(string connectionString)
     {
@@ -46,6 +47,15 @@ internal static class FirebirdDbConnectionFactory
 
     private static Type LoadEmbeddedProvider(string library)
     {
+        if (OperatingSystem.IsWindows() && Path.GetDirectoryName(library) is { Length: > 0 } directory)
+        {
+            lock (NativeSearchPathLock)
+            {
+                var current = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+                if (!current.Split(Path.PathSeparator).Contains(directory, StringComparer.OrdinalIgnoreCase))
+                    Environment.SetEnvironmentVariable("PATH", directory + Path.PathSeparator + current);
+            }
+        }
         // The provider caches native entry-point availability by symbol name. Each library
         // needs a separate provider context so queries keep working after switching engines.
         var context = new AssemblyLoadContext($"Firebird embedded: {library}");

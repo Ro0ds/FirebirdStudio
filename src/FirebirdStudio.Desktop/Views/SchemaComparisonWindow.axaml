@@ -1,0 +1,90 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:FirebirdStudio.Desktop.Services"
+        xmlns:edit="using:AvaloniaEdit"
+        x:Class="FirebirdStudio.Desktop.Views.SchemaComparisonWindow"
+        Title="{loc:StudioText CompareSchemas}" Width="940" Height="580" MinWidth="650" MinHeight="400"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource StudioWorkspaceBrush}">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Padding="16,12" Background="{DynamicResource StudioSurfaceBrush}"
+            BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{loc:StudioText SchemaSource}" Classes="panel-title" />
+            <ComboBox x:Name="SourceBox" HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:StudioText SchemaSource}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="4">
+            <TextBlock Text="{loc:StudioText SchemaTarget}" Classes="panel-title" />
+            <ComboBox x:Name="TargetBox" HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:StudioText SchemaTarget}" />
+          </StackPanel>
+          <Button Grid.Column="2" x:Name="CompareButton" Content="{loc:StudioText SchemaCompare}"
+                  Classes="action compact" VerticalAlignment="Bottom" />
+        </Grid>
+        <TextBlock Text="{loc:StudioText SchemaScope}" TextWrapping="Wrap" Classes="secondary" />
+        <ProgressBar x:Name="OperationProgress" IsVisible="False" Height="5" Minimum="0" Maximum="100" />
+        <TextBlock x:Name="OperationDetail" IsVisible="False" Classes="secondary" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="OperationTimestamp" IsVisible="False" Classes="secondary" />
+        <TextBlock x:Name="MigrationTimestamp" IsVisible="False" Classes="secondary" />
+      </StackPanel>
+    </Border>
+    <Grid Grid.Row="1" Margin="16,12" ColumnDefinitions="2*,3*" ColumnSpacing="12">
+      <Border Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioDividerBrush}"
+              BorderThickness="1" CornerRadius="6">
+        <Grid RowDefinitions="Auto,*">
+          <StackPanel Margin="12,8" Spacing="4">
+            <TextBlock x:Name="ResultStatus" TextWrapping="Wrap" Classes="panel-title" />
+            <CheckBox x:Name="FlatView" Content="{loc:StudioText SchemaFlatView}" />
+            <CheckBox x:Name="PendingOnly" Content="{loc:StudioText SchemaPendingOnly}" IsVisible="False" />
+          </StackPanel>
+          <TreeView Grid.Row="1" x:Name="DifferenceTree" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <TreeView.ItemsPanel>
+              <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </TreeView.ItemsPanel>
+            <TreeView.Styles>
+              <Style Selector="TreeViewItem">
+                <Setter Property="ItemsPanel">
+                  <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </Setter>
+              </Style>
+            </TreeView.Styles>
+          </TreeView>
+          <ListBox Grid.Row="1" x:Name="DifferenceList" IsVisible="False" />
+        </Grid>
+      </Border>
+      <TabControl Grid.Column="1" x:Name="ComparisonTabs">
+        <TabItem Header="{loc:StudioText SchemaDefinitions}">
+          <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,*" RowSpacing="6" Margin="8">
+            <TextBlock x:Name="DependencyStatus" Classes="information" TextWrapping="Wrap" MaxLines="4"
+                       TextTrimming="CharacterEllipsis" IsVisible="False" />
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+              <Button x:Name="PreviousChange" Content="{loc:StudioText SchemaPreviousChange}" Classes="action compact" IsEnabled="False" />
+              <Button x:Name="NextChange" Content="{loc:StudioText SchemaNextChange}" Classes="action compact" IsEnabled="False" />
+              <TextBlock x:Name="ChangePosition" VerticalAlignment="Center" Classes="secondary" />
+            </StackPanel>
+            <TextBlock Grid.Row="2" Text="{loc:StudioText SchemaSource}" Classes="panel-title" />
+            <edit:TextEditor Grid.Row="3" x:Name="SourceDefinition" IsReadOnly="True" WordWrap="True" ShowLineNumbers="True" />
+            <TextBlock Grid.Row="4" Text="{loc:StudioText SchemaTarget}" Classes="panel-title" />
+            <edit:TextEditor Grid.Row="5" x:Name="TargetDefinition" IsReadOnly="True" WordWrap="True" ShowLineNumbers="True" />
+          </Grid>
+        </TabItem>
+        <TabItem Header="{loc:StudioText SchemaMigrationSql}">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="8">
+            <TextBlock x:Name="MigrationStatus" Text="{loc:StudioText SchemaReviewSql}"
+                       Classes="secondary" TextWrapping="Wrap" />
+            <edit:TextEditor Grid.Row="1" x:Name="MigrationSql" IsReadOnly="True" WordWrap="False"
+                             HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" />
+          </Grid>
+        </TabItem>
+      </TabControl>
+    </Grid>
+    <Border Grid.Row="2" Padding="16,10" Background="{DynamicResource StudioSurfaceBrush}"
+            BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,1,0,0">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="CopyButton" Content="{loc:StudioText SchemaCopySql}" Classes="action compact" IsEnabled="False" />
+        <Button x:Name="ApplyButton" Content="{loc:StudioText SchemaApplySql}" Classes="action compact" IsEnabled="False" />
+        <Button x:Name="CloseButton" Content="{loc:StudioText Close}" Classes="action compact" IsCancel="True" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

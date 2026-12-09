@@ -13,7 +13,8 @@ public sealed class FirebirdSqlScriptParseException(int line, string reason) : F
 
 public static partial class FirebirdSqlScriptParser
 {
-    public static IReadOnlyList<FirebirdSqlScriptStatement> Parse(string source, int firstLine = 1)
+    public static IReadOnlyList<FirebirdSqlScriptStatement> Parse(string source, int firstLine = 1,
+        bool nestedBlockComments = true)
     {
         var statements = new List<FirebirdSqlScriptStatement>();
         var terminator = ";";
@@ -89,7 +90,7 @@ public static partial class FirebirdSqlScriptParser
                 index += 2;
                 while (index < source.Length && depth > 0)
                 {
-                    if (Matches("/*")) { depth++; index += 2; }
+                    if (nestedBlockComments && Matches("/*")) { depth++; index += 2; }
                     else if (Matches("*/")) { depth--; index += 2; }
                     else Advance();
                 }

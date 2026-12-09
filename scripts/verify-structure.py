@@ -228,9 +228,9 @@ for token in ["ReadMetadataPageAsync", "ROWS {firstRow} TO {lastRow}", '"__LoadM
     if token not in metadata_provider_source:
         print(f"Lazy paged metadata is missing: {token}")
         sys.exit(1)
-for token in ["private const int MetadataPageSize = 200", "_metadataNextOffsets", "_metadataCategoriesWithMore", "TryLoadMoreMetadataWhenVisible", "ScrollChanged"]:
+for token in ["LoadMetadataCategoryAsync", "_loadedMetadataCategories", "_sessionManager.GetMetadataCategoryAsync", "children.AddRange(objects)"]:
     if token not in main_window_source:
-        print(f"Automatic metadata infinite scrolling is missing: {token}")
+        print(f"Full metadata category loading is missing: {token}")
         sys.exit(1)
 for token in ["EnableMiddleClickClose", "PointerUpdateKind.MiddleButtonPressed", "ConfirmCloseSqlEditorTabAsync", 'T("ConfirmCloseEditor"']:
     if token not in main_window_source:
@@ -261,7 +261,7 @@ for token in ["query-history.json", "MaximumEntries = 250", "File.Move(temporary
     if token not in query_history_source:
         print(f"Persistent query history is missing: {token}")
         sys.exit(1)
-for token in ["OnExecuteClick", "RestoreQueryFromHistory", "GetMetadataPageAsync", "ExecuteSqlAsync", "MoveCategoryUpMenuItem", "MoveCategoryDownMenuItem"]:
+for token in ["OnExecuteClick", "RestoreQueryFromHistory", "GetMetadataCategoryAsync", "ExecuteSqlAsync", "MoveCategoryUpMenuItem", "MoveCategoryDownMenuItem"]:
     if token not in main_window_source and token not in metadata_ui_source:
         print(f"Desktop query/history or metadata UI is missing: {token}")
         sys.exit(1)
@@ -350,9 +350,9 @@ print("Dynamic SQL editor tab placement and database-object navigation source ch
 # Connection-time metadata, formatted source, and named SQL parameters
 for token in [
     'T("LoadingCategoryInBackground"',
-    'await LoadMetadataPageAsync(categoryName, 0, updateStatus: false,',
-    '() => _sessionManager.GetMetadataPageAsync(',
-    'itemIndex += uiBatchSize',
+    'await LoadMetadataCategoryAsync(categoryName, updateStatus: false,',
+    '() => _sessionManager.GetMetadataCategoryAsync(',
+    'children.AddRange(objects)',
     'T("LoadingFirstMetadata")',
     'CreateReadOnlySqlEditor(FirebirdDdlPreview.FormatSource(detail.Kind, detail.Details)',
     'FirebirdDdlPreview.BuildTableDdl',
@@ -360,7 +360,7 @@ for token in [
     '_readOnlySqlEditors.Add(inspector.Ddl)',
     'foreach (var editor in _readOnlySqlEditors)',
     'GetOwningRelationKind(item.ParentName)',
-    'new BatchObservableCollection<DatabaseMetadataObject>()', 'GetTransformedBounds()',
+    'new BatchObservableCollection<DatabaseMetadataObject>()',
     'ShowSqlParametersDialogAsync', 'FirebirdSqlParameterParser.FindNames',
     'FirebirdSqlParameterParser.NormalizePlaceholders', 'parameterValues', 'ParseSqlParameterValue',
     'FirebirdSqlFormatter.Format',
@@ -377,7 +377,7 @@ provider_source = (root / "src/FirebirdStudio.Infrastructure/Connections/Provide
 if "AddParameter(command, parameterName" not in provider_source or "command.Parameters.Add(parameter)" not in provider_source:
     print("SQL execution does not bind supplied parameter values through the Firebird provider.")
     sys.exit(1)
-print("Connection-time metadata paging, in-place append, SQL source formatting, and named parameter binding source checks passed.")
+print("Connection-time metadata loading, SQL source formatting, and named parameter binding source checks passed.")
 
 
 # Cross-platform external .NET updater packaging and safety checks
