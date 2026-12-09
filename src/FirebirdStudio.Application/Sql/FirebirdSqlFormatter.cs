@@ -18,7 +18,7 @@ public static class FirebirdSqlFormatter
         "TIME", "TIMESTAMP", "VARCHAR", "VARYING", "NCHAR", "NATIONAL", "VARBINARY"
     };
 
-    private readonly record struct Token(string Text, bool IsWord, bool IsComment = false);
+    internal readonly record struct Token(string Text, bool IsWord, bool IsComment = false);
 
     public static string Format(string? source) => Format(source, proceduralSource: false);
 
@@ -329,7 +329,7 @@ public static class FirebirdSqlFormatter
         return result.Length == 0 ? result : result + Environment.NewLine;
     }
 
-    private static List<Token> Tokenize(string source)
+    internal static List<Token> Tokenize(string source)
     {
         var tokens = new List<Token>();
         for (var i = 0; i < source.Length;)

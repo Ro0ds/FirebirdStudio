@@ -20,7 +20,7 @@ FIREBIRD_STUDIO_PERFORMANCE=1 ./FirebirdStudio.Desktop
 Record the build or commit, OS, Firebird version, connection mode, and the category totals displayed in **Database Objects**. Use the same database, connection settings, and workload for later comparisons.
 
 1. Start Firebird Studio and connect. Capture the **Initial catalog load** entry and note how soon the tree becomes usable. The initial entry includes the catalog counts and the first page of each category.
-2. Expand a category with more than 200 objects and scroll until another page loads. Capture its **Catalog page** entry and note any pause while scrolling.
+2. Expand a category with thousands of objects and scroll to its last entry. Verify that the complete category is available and that navigation stays responsive.
 3. Search for a term that matches many objects. Capture the **Catalog search** entry. Repeat with a category filter and record the number of matches.
 4. Open a wide table, select its **Data** tab, and move to the next page. Capture both **Table data page** entries.
 5. With **Results** visible, run the same read-only SQL query that returns many rows and columns. Capture the **SQL results** entry and note any pause before the grid is usable.

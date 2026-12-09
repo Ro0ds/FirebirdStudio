@@ -196,6 +196,221 @@ public sealed class FirebirdTcpIntegrationTests
         }
     }
 
+    [Fact(Skip = "Set FIREBIRD_TEST_CLIENT_LIBRARY to an embedded client library.",
+        SkipUnless = nameof(HasEmbeddedClient))]
+    [Trait("Category", "FirebirdIntegration")]
+    public async Task GeneratesAndAppliesSchemaMigrationOverEmbeddedFirebird()
+    {
+        const string password = "masterkey";
+        var token = TestContext.Current.CancellationToken;
+        var client = GetRequiredSetting("FIREBIRD_TEST_CLIENT_LIBRARY");
+        ConnectionProfile Profile(string name) => new()
+        {
+            Name = name,
+            Database = Path.Combine(Path.GetTempPath(), $"studio-schema-{Guid.NewGuid():N}.fdb"),
+            ServerType = ConnectionServerType.Embedded,
+            ClientLibraryPath = client,
+            Pooling = false
+        };
+        var source = Profile("Schema source");
+        var target = Profile("Schema target");
+        var created = new List<ConnectionProfile>();
+        try
+        {
+            foreach (var profile in new[] { source, target })
+            {
+                await FirebirdDatabaseCreator.CreateAsync(profile, password, token);
+                created.Add(profile);
+            }
+
+            await using var sessions = new FirebirdSessionManager();
+            async Task<ConnectionSessionInfo> Connect(ConnectionProfile profile)
+            {
+                var result = await sessions.ConnectAsync(profile, password, token);
+                Assert.True(result.Succeeded, result.Message);
+                return Assert.IsType<ConnectionSessionInfo>(result.Session);
+            }
+            var from = await Connect(source);
+            var to = await Connect(target);
+            Task Execute(ConnectionSessionInfo session, string sql) =>
+                sessions.ExecuteSqlAsync(session.ProfileId, sql, token);
+
+            await Execute(from, "CREATE TABLE PARENT (ID INTEGER NOT NULL CONSTRAINT PK_PARENT PRIMARY KEY)");
+            await Execute(from, """
+                CREATE TABLE CHILD (ID INTEGER, PARENT_ID INTEGER, LABEL VARCHAR(20) CHARACTER SET UTF8 DEFAULT 'ok',
+                  CONSTRAINT FK_PARENT FOREIGN KEY (PARENT_ID) REFERENCES PARENT (ID),
+                  CONSTRAINT CK_CHILD CHECK (ID >= 0))
+                """);
+            await Execute(from, "CREATE TABLE EXISTING (ID INTEGER, \"An extra\" INTEGER)");
+            await Execute(to, "CREATE TABLE EXISTING (ID INTEGER, KEEP_ME INTEGER)");
+            await Execute(from, "CREATE TABLE EMPRESA (COD_EMP INTEGER NOT NULL)");
+            await Execute(to, "CREATE TABLE EMPRESA (COD_EMP INTEGER)");
+            await Execute(to, "INSERT INTO EMPRESA (COD_EMP) VALUES (1)");
+            await Execute(from, "CREATE TABLE PARENT_EXISTING (ID INTEGER NOT NULL CONSTRAINT PK_EXISTING PRIMARY KEY)");
+            await Execute(to, "CREATE TABLE PARENT_EXISTING (ID INTEGER NOT NULL)");
+            await Execute(from, """
+                CREATE TABLE CHILD_EXISTING (ID INTEGER,
+                  CONSTRAINT FK_EXISTING FOREIGN KEY (ID) REFERENCES PARENT_EXISTING (ID))
+                """);
+            await Execute(to, "CREATE TABLE CHILD_EXISTING (ID INTEGER)");
+            await Execute(from, "CREATE UNIQUE INDEX IX_UNIQUE_EXISTING ON CHILD_EXISTING (ID)");
+            await Execute(from, "CREATE INDEX IX_EXPRESSION_EXISTING ON CHILD_EXISTING COMPUTED BY (COALESCE(ID, 0))");
+            await Execute(from, "CREATE VIEW Z_BASE AS SELECT ID FROM CHILD");
+            await Execute(from, "CREATE VIEW A_DEPENDENT AS SELECT ID FROM Z_BASE");
+            await Execute(from, "CREATE EXCEPTION EX_NEW _NONE x'4AE120657869737465'");
+            const string createProcedure = "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN /* literal marker /* */ IF (P < 0) THEN EXCEPTION EX_NEW; R = P; SUSPEND; END";
+            await Execute(from, createProcedure);
+            await Execute(from, "COMMENT ON PARAMETER P_SCHEMA.P IS 'Input parameter'");
+            await Execute(from, "CREATE VIEW TRIBUTOSPAGOS AS SELECT (SELECT R FROM /* dependency */ P_SCHEMA(1)) AS R FROM RDB$DATABASE");
+            await Execute(from, "CREATE VIEW Z_TRIBUTOS_REPORT AS SELECT R FROM TRIBUTOSPAGOS");
+            await Execute(from, "CREATE TRIGGER TR_SCHEMA FOR CHILD ACTIVE BEFORE INSERT POSITION 0 AS BEGIN NEW.ID = COALESCE(NEW.ID, 0); END");
+            await Execute(from, "CREATE GENERATOR GEN_SCHEMA");
+            await Execute(from, "CREATE EXCEPTION EX_SCHEMA 'source message'");
+            await Execute(to, "CREATE EXCEPTION EX_SCHEMA 'target message'");
+            await Execute(from, "CREATE DESCENDING INDEX IX_SCHEMA ON CHILD (LABEL, ID)");
+            await Execute(from, "CREATE GENERATOR GEN_SHARED");
+            await Execute(to, "CREATE GENERATOR GEN_SHARED");
+            await Execute(to, "SET GENERATOR GEN_SHARED TO 42");
+            const string optionalProcedure = """
+                CREATE PROCEDURE P_OPTIONAL (A INTEGER = NULL, B INTEGER = NULL, C INTEGER = NULL,
+                  D INTEGER = NULL, E INTEGER = NULL, F INTEGER = NULL, G INTEGER = 0)
+                AS BEGIN EXIT; END
+                """;
+            await Execute(from, optionalProcedure);
+            await Execute(to, optionalProcedure);
+
+            var sourceSchema = await sessions.GetSchemaSnapshotAsync(from, token);
+            var targetSchema = await sessions.GetSchemaSnapshotAsync(to, token);
+            Assert.Contains(sourceSchema.OtherObjects, item =>
+                item.Kind == SchemaObject.ProcedureParameterComment &&
+                item.Name == "\"P_SCHEMA\".\"P\"" && item.Definition == "Input parameter");
+            var optional = Assert.Single(targetSchema.OtherObjects, item => item.Name == "\"P_OPTIONAL\"");
+            Assert.Equal(7, optional.InputCount);
+            Assert.Equal(0, optional.RequiredInputCount);
+            var optionalCaller = new SchemaCatalogObject(SchemaObject.Procedure, "\"P_OPTIONAL_CALL\"", "Optional call")
+            {
+                CreateSql = "CREATE PROCEDURE P_OPTIONAL_CALL AS BEGIN EXECUTE PROCEDURE P_OPTIONAL (1, 2, 3, 4, 5, 6); END"
+            };
+            var optionalComparison = FirebirdSchemaComparison.Compare(sourceSchema with
+                { OtherObjects = [.. sourceSchema.OtherObjects, optionalCaller] }, targetSchema);
+            Assert.NotNull(Assert.Single(optionalComparison.Differences, item => item.Name == optionalCaller.Name).Sql);
+            await Execute(to, optionalCaller.CreateSql!);
+            await Execute(to, "DROP PROCEDURE P_OPTIONAL_CALL");
+            var incompatibleCall = new SchemaCatalogObject(SchemaObject.Procedure, "\"P_INVALID_CALL\"", "Mismatched call")
+            {
+                CreateSql = "CREATE PROCEDURE P_INVALID_CALL AS BEGIN EXECUTE PROCEDURE P_SCHEMA (1, 2); END"
+            };
+            var withIncompatibleCall = sourceSchema with { OtherObjects = [.. sourceSchema.OtherObjects, incompatibleCall] };
+            var blockedCall = Assert.Single(FirebirdSchemaComparison.Compare(withIncompatibleCall, targetSchema).Differences,
+                item => item.Name == incompatibleCall.Name);
+            Assert.Null(blockedCall.Sql);
+            Assert.Equal(new SchemaDependency(SchemaObject.Procedure, "\"P_SCHEMA\"", Arguments: 2,
+                    RequiredArguments: 1, MaximumArguments: 1),
+                Assert.Single(blockedCall.BlockingDependencies));
+            var generatorCategory = Assert.Single(await sessions.GetMetadataAsync(from.ProfileId, token),
+                item => item.Name == "Generators");
+            Assert.Equal(2L, generatorCategory.TotalObjectCount);
+            Assert.Contains(await sessions.GetMetadataPageAsync(from.ProfileId, "Generators", 0, 200, token),
+                item => item.Name == "GEN_SCHEMA");
+            Assert.Single(await sessions.SearchMetadataAsync(from.ProfileId, "GEN_SCHEMA", token, "Generators"));
+            var sourceWithoutProcedureDdl = sourceSchema with
+            {
+                OtherObjects = sourceSchema.OtherObjects.Select(item => item.Kind == SchemaObject.Procedure
+                    ? item with { CreateSql = null } : item).ToArray()
+            };
+            var comparison = FirebirdSchemaComparison.Compare(sourceWithoutProcedureDdl, targetSchema);
+            var view = Assert.Single(comparison.Differences, item => item.Name == "TRIBUTOSPAGOS");
+            Assert.Equal(new SchemaDependency(SchemaObject.Procedure, "\"P_SCHEMA\""), Assert.Single(view.BlockingDependencies));
+            var dependentView = Assert.Single(comparison.Differences, item => item.Name == "Z_TRIBUTOS_REPORT");
+            Assert.Equal(new SchemaDependency(SchemaObject.View, "TRIBUTOSPAGOS"), Assert.Single(dependentView.BlockingDependencies));
+            Assert.DoesNotContain("TRIBUTOSPAGOS", comparison.MigrationSql);
+            Assert.DoesNotContain("Z_TRIBUTOS_REPORT", comparison.MigrationSql);
+            // Match databases whose dependency catalog omits the procedure used inside a scalar subquery.
+            var withoutCatalogEntry = sourceWithoutProcedureDdl with
+            {
+                Relations = sourceSchema.Relations.Select(item => item.Name == "TRIBUTOSPAGOS"
+                    ? item with { RequiredProcedures = [] }
+                    : item).ToArray()
+            };
+            var fallback = FirebirdSchemaComparison.Compare(withoutCatalogEntry, targetSchema);
+            var fallbackView = Assert.Single(fallback.Differences, item => item.Name == "TRIBUTOSPAGOS");
+            Assert.Equal(view.BlockingDependencies, fallbackView.BlockingDependencies);
+            Assert.DoesNotContain("TRIBUTOSPAGOS", fallback.MigrationSql);
+            Assert.Contains("ADD \"An extra\"", comparison.MigrationSql);
+            Assert.Contains("ADD CONSTRAINT \"FK_PARENT\"", comparison.MigrationSql);
+            Assert.Contains("ADD CONSTRAINT \"CK_CHILD\"", comparison.MigrationSql);
+            var primary = comparison.MigrationSql.IndexOf("ADD CONSTRAINT \"PK_EXISTING\"", StringComparison.Ordinal);
+            var foreign = comparison.MigrationSql.IndexOf("ADD CONSTRAINT \"FK_EXISTING\"", StringComparison.Ordinal);
+            Assert.True(primary >= 0 && foreign > primary);
+            Assert.Contains("CREATE UNIQUE INDEX \"IX_UNIQUE_EXISTING\"", comparison.MigrationSql);
+            Assert.Contains("INDEX \"IX_EXPRESSION_EXISTING\"", comparison.MigrationSql);
+            Assert.Contains("DEFAULT 'ok'", comparison.MigrationSql);
+            Assert.Contains("CREATE TRIGGER \"TR_SCHEMA\"", comparison.MigrationSql);
+            Assert.Contains(targetSchema.SupportsSequenceOptionsDdl
+                ? "CREATE SEQUENCE \"GEN_SCHEMA\"" : "CREATE GENERATOR \"GEN_SCHEMA\"", comparison.MigrationSql);
+            Assert.Contains("CREATE EXCEPTION \"EX_NEW\" _NONE x'4AE120657869737465'", comparison.MigrationSql);
+            Assert.DoesNotContain("COMMENT ON PARAMETER", comparison.MigrationSql);
+            Assert.DoesNotContain("DROP", comparison.MigrationSql);
+            const string nullabilityDdl = "ALTER TABLE \"EMPRESA\" ALTER COLUMN \"COD_EMP\" SET NOT NULL";
+            if (targetSchema.SupportsColumnNullabilityDdl)
+            {
+                Assert.Contains(nullabilityDdl, comparison.MigrationSql);
+                Assert.True(comparison.MigrationSql.IndexOf(nullabilityDdl, StringComparison.Ordinal) <
+                    comparison.MigrationSql.IndexOf("CREATE OR ALTER VIEW", StringComparison.Ordinal));
+            }
+            else
+                Assert.DoesNotContain(nullabilityDdl, comparison.MigrationSql);
+            var failure = await Assert.ThrowsAsync<SchemaMigrationException>(() => FirebirdSchemaComparison.ApplyAsync(sessions, to,
+                "CREATE TABLE ROLLBACK_TEST (ID INTEGER);\nALTER TABLE NO_SUCH_TABLE ADD ID INTEGER;", token));
+            Assert.Equal(2, failure.Command.Line);
+            Assert.Contains("NO_SUCH_TABLE", failure.Command.Sql);
+            Assert.DoesNotContain((await sessions.GetSchemaSnapshotAsync(to, token)).Relations,
+                relation => relation.Name == "ROLLBACK_TEST");
+            var progress = new List<SchemaMigrationProgress>();
+            var appliedCount = await FirebirdSchemaComparison.ApplyAsync(sessions, to, comparison.MigrationSql, token, progress.Add);
+            Assert.Equal(0, progress[0].Completed);
+            Assert.Equal(appliedCount, progress[0].Total);
+            Assert.NotNull(progress[0].CurrentSql);
+            Assert.True(progress[^1].Committing);
+            Assert.Equal(appliedCount, progress[^1].Completed);
+
+            var migrated = await sessions.GetSchemaSnapshotAsync(to, token);
+            Assert.Contains(migrated.OtherObjects, item => item.Kind == SchemaObject.Exception &&
+                item.Name == "EX_NEW" && item.CatalogSignature == "4AE120657869737465");
+            var remaining = FirebirdSchemaComparison.Compare(sourceSchema, migrated).Differences;
+            var extra = Assert.Single(remaining, item => item.Object == SchemaObject.Column && item.TableName == "EXISTING");
+            Assert.Equal(SchemaChange.TargetOnly, extra.Change);
+            Assert.Contains("KEEP_ME", extra.Name);
+            Assert.Equal("EXISTING", extra.TableName);
+            Assert.Contains("IN \"P\" INTEGER", Assert.Single(remaining, item => item.Object == SchemaObject.Procedure).SourceDefinition);
+            Assert.Contains(migrated.OtherObjects, item => item.Kind == SchemaObject.Trigger && item.Name == "TR_SCHEMA");
+            Assert.Contains(migrated.OtherObjects, item => item.Kind == SchemaObject.Generator && item.Name == "GEN_SCHEMA");
+            var exception = Assert.Single(remaining, item => item.Object == SchemaObject.Exception);
+            Assert.Equal(SchemaChange.Different, exception.Change);
+            Assert.Equal("target message", exception.TargetDefinition);
+            Assert.Contains("(\"LABEL\", \"ID\")", Assert.Single(migrated.OtherObjects,
+                item => item.Kind == SchemaObject.Index && item.Name == "IX_SCHEMA").Definition);
+            Assert.Equal(targetSchema.SupportsColumnNullabilityDdl ? 6 : 7, remaining.Count);
+            var unblocked = FirebirdSchemaComparison.Compare(sourceSchema, migrated);
+            Assert.Contains("CREATE PROCEDURE \"P_SCHEMA\"", unblocked.MigrationSql);
+            Assert.Contains("CREATE OR ALTER VIEW \"TRIBUTOSPAGOS\"", unblocked.MigrationSql);
+            Assert.Contains("CREATE OR ALTER VIEW \"Z_TRIBUTOS_REPORT\"", unblocked.MigrationSql);
+            var procedurePosition = unblocked.MigrationSql.IndexOf("CREATE PROCEDURE", StringComparison.Ordinal);
+            var commentPosition = unblocked.MigrationSql.IndexOf("COMMENT ON PARAMETER", StringComparison.Ordinal);
+            Assert.True(procedurePosition >= 0 && commentPosition > procedurePosition);
+            Assert.Equal(4, await FirebirdSchemaComparison.ApplyAsync(sessions, to, unblocked.MigrationSql, token));
+            Assert.Contains((await sessions.GetSchemaSnapshotAsync(to, token)).OtherObjects, item =>
+                item.Kind == SchemaObject.ProcedureParameterComment && item.Definition == "Input parameter");
+            Assert.DoesNotContain(FirebirdSchemaComparison.Compare(sourceSchema, await sessions.GetSchemaSnapshotAsync(to, token))
+                .Differences, item => item.Object == SchemaObject.View);
+        }
+        finally
+        {
+            foreach (var profile in created)
+                FbConnection.DropDatabase(FirebirdConnectionStringFactory.Build(profile, password));
+        }
+    }
+
     private static async Task VerifyBlobPreviewsAsync(FirebirdSessionManager sessions,
         ConnectionSessionInfo session, CancellationToken token)
     {
