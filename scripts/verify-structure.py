@@ -244,8 +244,9 @@ for token in ["RelationAliasRegex", "alias", "Firebird SQL keyword", "Firebird S
     if token not in completion_source:
         print(f"SQL autocomplete is missing: {token}")
         sys.exit(1)
-for token in ["Key.Space", "ShowSqlCompletionAsync", "CompletionWindow", "GetSqlCompletionMetadataAsync", "GetSqlCompletionDomainsAsync", "GetTableDataPageAsync", "PreviousTableDataPageButton", "NextTableDataPageButton"]:
-    if token not in main_window_source and token not in metadata_ui_source:
+table_inspector_source = (root / "src/FirebirdStudio.Desktop/Views/TableInspectorView.axaml.cs").read_text(encoding="utf-8")
+for token in ["Key.Space", "ShowSqlCompletionAsync", "CompletionWindow", "GetSqlCompletionMetadataAsync", "GetSqlCompletionDomainsAsync", "BrowseTablePageAsync", "PreviousTableDataPageButton", "NextTableDataPageButton"]:
+    if token not in main_window_source and token not in metadata_ui_source and token not in table_inspector_source:
         print(f"SQL autocomplete or unbounded table-data paging is missing: {token}")
         sys.exit(1)
 if "SELECT FIRST 100" in main_window_source:
@@ -272,7 +273,7 @@ for token in ["DoubleTapped", "Key.Enter", "RestoreRequested"]:
 print("Read-only expandable metadata catalog and UI source checks passed.")
 print("Persistent category ordering and theme source checks passed.")
 for token in ["ApplyExecuteSqlShortcut", "ShowTableDetailsAsync", "TableFieldsGrid", "TableDataGrid", "TableDdlText", "SetHistoryDockMode"]:
-    if token not in main_window_source:
+    if token not in main_window_source and token not in table_inspector_source:
         print(f"Desktop table details, execution shortcut, or history docking is missing: {token}")
         sys.exit(1)
 results_view = (root / "src/FirebirdStudio.Desktop/Views/QueryResultsView.axaml").read_text(encoding="utf-8")
@@ -356,7 +357,7 @@ for token in [
     'CreateReadOnlySqlEditor(FirebirdDdlPreview.FormatSource(detail.Kind, detail.Details)',
     'FirebirdDdlPreview.BuildTableDdl',
     'FirebirdDdlPreview.FormatSource("View source"',
-    '_readOnlySqlEditors.Add(_tableDdlText)',
+    '_readOnlySqlEditors.Add(inspector.Ddl)',
     'foreach (var editor in _readOnlySqlEditors)',
     'GetOwningRelationKind(item.ParentName)',
     'new BatchObservableCollection<DatabaseMetadataObject>()',

@@ -69,10 +69,6 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<Guid, IReadOnlyList<DatabaseMetadataObject>> _completionMetadataCache = [];
     private readonly Dictionary<Guid, IReadOnlyList<DatabaseMetadataObject>> _completionDomainCache = [];
     private CompletionWindow? _completionWindow;
-    private int _currentTableDataOffset;
-    private DatabaseTableDataPage? _currentTableDataPage;
-    private int _tableDataRevision;
-    private ExperimentalResultsGrid? _experimentalTableDataGrid;
     private readonly ListBox _connectionsList;
     private readonly Button _editSelectedConnectionButton;
     private readonly Button _connectionSessionButton;
@@ -98,17 +94,8 @@ public sealed partial class MainWindow : Window
     private readonly List<SqlEditorState> _sqlEditors = [];
     private TabItem? _lastActiveSqlTab;
     private readonly List<AvaloniaEdit.TextEditor> _readOnlySqlEditors = [];
+    private readonly Dictionary<TabItem, TableInspectorView> _tableInspectors = [];
     private readonly TabItem _addSqlEditorTab;
-    private readonly TabItem _tableDetailsTab;
-    private readonly TextBlock _tableDetailsTitle;
-    private readonly TableView _tableFieldsGrid;
-    private readonly TableView _tableDataGrid;
-    private readonly Grid _tableDataGridHost;
-    private readonly Button _previousTableDataPageButton;
-    private readonly Button _nextTableDataPageButton;
-    private readonly TextBlock _tableDataPageStatus;
-    private readonly ListBox _tableConstraintsList;
-    private readonly AvaloniaEdit.TextEditor _tableDdlText;
     private readonly Grid _workspaceGrid;
     private readonly GridSplitter _historySplitter;
     private readonly Border _queryHistoryPanel;
@@ -136,7 +123,6 @@ public sealed partial class MainWindow : Window
     private readonly double _queryActivityTravel;
     private readonly TextBlock _connectionStateText;
     private readonly Version _currentVersion;
-    private string? _currentTableDetailsName;
 
     private ConnectionProfile? SelectedConnection => (_connectionsList.SelectedItem as ConnectionListItem)?.Profile;
 
@@ -225,23 +211,6 @@ public sealed partial class MainWindow : Window
         if (_addSqlEditorTab.Header is Grid addEditorHeader &&
             addEditorHeader.Children.OfType<Button>().FirstOrDefault() is { } addEditorButton)
             addEditorButton.Click += (_, _) => CreateSqlEditorTab();
-        _tableDetailsTab = this.FindControl<TabItem>("TableDetailsTab")!;
-        var closeTableDetailsItem = new MenuItem { Header = T("CloseTab") };
-        closeTableDetailsItem.Click += (_, _) => CloseTableDetailsTab();
-        _tableDetailsTab.ContextMenu = new ContextMenu { Items = { closeTableDetailsItem } };
-        EnableMiddleClickClose(_tableDetailsTab, () => { CloseTableDetailsTab(); return Task.CompletedTask; });
-        _tableDetailsTitle = this.FindControl<TextBlock>("TableDetailsTitle")!;
-        _tableFieldsGrid = this.FindControl<TableView>("TableFieldsGrid")!;
-        _tableDataGrid = this.FindControl<TableView>("TableDataGrid")!;
-        _tableDataGridHost = this.FindControl<Grid>("TableDataGridHost")!;
-        _previousTableDataPageButton = this.FindControl<Button>("PreviousTableDataPageButton")!;
-        _nextTableDataPageButton = this.FindControl<Button>("NextTableDataPageButton")!;
-        _tableDataPageStatus = this.FindControl<TextBlock>("TableDataPageStatus")!;
-        _tableConstraintsList = this.FindControl<ListBox>("TableConstraintsList")!;
-        _tableConstraintsList.DoubleTapped += OnConstraintDoubleTapped;
-        _tableDdlText = this.FindControl<AvaloniaEdit.TextEditor>("TableDdlText")!;
-        ApplySqlSyntaxHighlighting(_tableDdlText);
-        _readOnlySqlEditors.Add(_tableDdlText);
         _workspaceGrid = this.FindControl<Grid>("WorkspaceGrid")!;
         _historySplitter = this.FindControl<GridSplitter>("HistorySplitter")!;
         _queryHistoryPanel = this.FindControl<Border>("QueryHistoryPanel")!;
@@ -295,8 +264,6 @@ public sealed partial class MainWindow : Window
         _dockedQueryHistory.CollapseRequested += (_, _) => SetHistoryDockCollapsed(true);
         _expandHistoryDockButton.Click += (_, _) => SetHistoryDockCollapsed(false);
         _refreshMetadataButton.Click += OnRefreshMetadataClick;
-        _previousTableDataPageButton.Click += async (_, _) => await ChangeTableDataPageAsync(-1);
-        _nextTableDataPageButton.Click += async (_, _) => await ChangeTableDataPageAsync(1);
         _moveCategoryUpMenuItem.Click += OnMoveCategoryUpClick;
         _moveCategoryDownMenuItem.Click += OnMoveCategoryDownClick;
         _executeButton.Click += OnExecuteClick;
@@ -1229,14 +1196,13 @@ public sealed partial class MainWindow : Window
             await Task.WhenAll(_sqlEditors.Where(editor => editor.Pages?.ProfileId == profile.Id)
                 .Select(editor => CloseSqlResultPagesAsync(editor, keepHistory: true)));
             await _sessionManager.DisconnectAsync(profile.Id);
+            foreach (var (tab, inspector) in _tableInspectors.Where(item => item.Value.Profile.Id == profile.Id).ToArray())
+                CloseTableDetailsTab(tab, inspector);
             if (SelectedConnection?.Id == profile.Id)
             {
                 CancelMetadataLoading();
                 ResetMetadataSearch();
                 _metadataObjects.Clear();
-                _currentTableDetailsName = null;
-                _tableDetailsTab.IsVisible = false;
-                ResetTableData();
             }
             _statusText.Text = T("DisconnectedFromProfile", profile.Name);
             ReportInformation(T("DatabaseConnection"), _statusText.Text);
@@ -1259,9 +1225,6 @@ public sealed partial class MainWindow : Window
         ResetMetadataSearch();
         _metadataObjects.Clear();
         _completionWindow?.Close();
-        _currentTableDetailsName = null;
-        _tableDetailsTab.IsVisible = false;
-        ResetTableData();
         UpdateActionAvailability();
 
         if (_connectionsList.SelectedItem is ConnectionListItem { IsConnected: true } row)
@@ -1601,11 +1564,12 @@ public sealed partial class MainWindow : Window
 
     private async void OnConstraintDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (_tableConstraintsList.SelectedItem is DatabaseMetadataObject constraint &&
+        if (sender is ListBox { SelectedItem: DatabaseMetadataObject constraint } &&
             !string.IsNullOrWhiteSpace(constraint.ParentName))
         {
             await ShowTableDetailsAsync(new DatabaseMetadataObject(
-                "Tables", constraint.ParentName, null, T("OpenedFromConstraint", constraint.Name)));
+                "Tables", constraint.ParentName, null, T("OpenedFromConstraint", constraint.Name)),
+                (sender as ListBox)?.Tag as ConnectionProfile);
         }
     }
 
@@ -3327,13 +3291,13 @@ public sealed partial class MainWindow : Window
             _editorTabs.SelectedItem = _sqlEditors[^1].Tab;
     }
 
-    private void CloseTableDetailsTab()
+    private void CloseTableDetailsTab(TabItem tab, TableInspectorView inspector)
     {
-        _tableDetailsTab.IsVisible = false;
-        _currentTableDetailsName = null;
-        ResetTableData();
-        if (ReferenceEquals(_editorTabs.SelectedItem, _tableDetailsTab))
-            _editorTabs.SelectedItem = _sqlEditors[0].Tab;
+        inspector.Revision++;
+        inspector.ReleasePage();
+        _tableInspectors.Remove(tab);
+        _readOnlySqlEditors.Remove(inspector.Ddl);
+        CloseMetadataObjectTab(tab);
     }
 
     private static string GetMetadataDisplayKind(string kind) => kind switch
@@ -3348,16 +3312,17 @@ public sealed partial class MainWindow : Window
 
     private sealed record MetadataObjectTabIdentity(Guid ProfileId, string Kind, string Name);
 
-    private async Task ShowTableDetailsAsync(DatabaseMetadataObject table)
+    private async Task ShowTableDetailsAsync(DatabaseMetadataObject table, ConnectionProfile? connection = null)
     {
-        if (SelectedConnection is not { } profile ||
-            !_sessionManager.GetActiveSessions().Any(session => session.ProfileId == profile.Id))
+        var profile = connection ?? SelectedConnection;
+        if (profile is null || !_sessionManager.GetActiveSessions().Any(session => session.ProfileId == profile.Id))
             return;
 
-        if (string.Equals(_currentTableDetailsName, table.Name, StringComparison.Ordinal) &&
-            _tableDetailsTab.IsVisible)
+        var existing = _tableInspectors.FirstOrDefault(item => item.Value.Profile.Id == profile.Id &&
+            string.Equals(item.Value.TableName, table.Name, StringComparison.Ordinal));
+        if (existing.Key is not null)
         {
-            _editorTabs.SelectedItem = _tableDetailsTab;
+            _editorTabs.SelectedItem = existing.Key;
             return;
         }
 
@@ -3367,26 +3332,35 @@ public sealed partial class MainWindow : Window
             DatabaseMetadataObject.SystemTablesKind => T("SystemTable"),
             _ => T("Table")
         };
-        _tableDetailsTab.Header = $"{tableLabel}: {table.Name}";
-        _tableDetailsTab.IsVisible = true;
-        _editorTabs.SelectedItem = _tableDetailsTab;
-        _tableDetailsTitle.Text = T("LoadingObjectDetails", table.Name);
-        _currentTableDetailsName = table.Name;
-        ResetTableData();
-        var revision = _tableDataRevision;
-        _tableFieldsGrid.ItemsSource = null;
-        _tableConstraintsList.ItemsSource = null;
-        _tableDdlText.Text = string.Empty;
-        _tableDataPageStatus.Text = T("Loading");
-
+        var inspector = new TableInspectorView { Profile = profile, TableName = table.Name };
+        var tab = new TabItem { Header = $"{tableLabel}: {table.Name}", Content = inspector, Classes = { "inspector-tab" } };
+        ToolTip.SetTip(tab, profile.Name);
+        var closeItem = new MenuItem { Header = T("CloseTab") };
+        closeItem.Click += (_, _) => CloseTableDetailsTab(tab, inspector);
+        tab.ContextMenu = new ContextMenu { Items = { closeItem } };
+        EnableMiddleClickClose(tab, () => { CloseTableDetailsTab(tab, inspector); return Task.CompletedTask; });
+        inspector.Constraints.Tag = profile;
+        inspector.Constraints.DoubleTapped += OnConstraintDoubleTapped;
+        inspector.Previous.Click += async (_, _) => await ChangeTableDataPageAsync(inspector, -1);
+        inspector.Next.Click += async (_, _) => await ChangeTableDataPageAsync(inspector, 1);
+        ApplySqlSyntaxHighlighting(inspector.Ddl);
+        _readOnlySqlEditors.Add(inspector.Ddl);
+        _tableInspectors.Add(tab, inspector);
+        UpdateTableDataGridMode(inspector);
+        _editorTabs.Items.Insert(_sqlEditors.Count + 1, tab);
+        _editorTabs.SelectedItem = tab;
+        inspector.Title.Text = T("LoadingObjectDetails", table.Name);
+        inspector.PageStatus.Text = T("Loading");
+        var revision = inspector.Revision;
         try
         {
             var details = await Task.Run(
                 () => _sessionManager.GetMetadataObjectDetailsAsync(profile.Id, table.Kind, table.Name));
-            if (revision != _tableDataRevision)
+            if (revision != inspector.Revision)
                 return;
 
-            UpdateMetadataObjectNode(table, table with { Children = details });
+            if (SelectedConnection?.Id == profile.Id)
+                UpdateMetadataObjectNode(table, table with { Children = details });
             var fields = details.Where(item => item.Kind == "Column").ToArray();
             var fieldRows = fields.Select(item => new TableFieldDisplay(
                 item.Name,
@@ -3394,142 +3368,145 @@ public sealed partial class MainWindow : Window
                 FirebirdDdlPreview.DescribeFieldType(item.Details),
                 item.Details.Contains("not null", StringComparison.OrdinalIgnoreCase) ? "No" : "Yes",
                 FirebirdDdlPreview.ReadDetail(item.Details, "position") ?? "?")).ToArray();
-            _tableFieldsGrid.ItemsSource = fieldRows;
+            inspector.Fields.ItemsSource = fieldRows;
             var constraints = details.FirstOrDefault(item => item.Kind == "Constraint group")?.Children
                 ?? Array.Empty<DatabaseMetadataObject>();
-            _tableConstraintsList.ItemsSource = constraints;
-            _tableDdlText.Text = table.Kind switch
+            inspector.Constraints.ItemsSource = constraints;
+            inspector.Ddl.Text = table.Kind switch
             {
                 DatabaseMetadataObject.SystemTablesKind => $"-- {T("SystemTableDdlUnavailable")}",
                 "Views" => FirebirdDdlPreview.FormatSource("View source",
                     details.FirstOrDefault(item => item.Kind == "View source")?.Details ?? "-- View definition is not available."),
                 _ => FirebirdDdlPreview.BuildTableDdl(table.Name, fields, constraints)
             };
-            _tableDdlText.TextArea.TextView.Redraw();
-            _tableDetailsTitle.Text = T("TableDetailsSummary", table.Name, fields.Length, constraints.Count);
-            await LoadTableDataPageAsync(profile, table.Name, 0, null, false);
+            inspector.Ddl.TextArea.TextView.Redraw();
+            inspector.Title.Text = T("TableDetailsSummary", table.Name, fields.Length, constraints.Count);
+            await LoadTableDataPageAsync(inspector, 0, null, false);
         }
         catch (Exception exception)
         {
-            if (revision != _tableDataRevision)
+            if (revision != inspector.Revision)
                 return;
             ReportError(T("LoadingTableDetails", table.Name), exception);
-            _tableDataPageStatus.Text = T("LoadFailed");
+            inspector.PageStatus.Text = T("LoadFailed");
         }
     }
 
-    private void ResetTableData()
-    {
-        _tableDataRevision++;
-        _currentTableDataOffset = 0;
-        _currentTableDataPage = null;
-        _tableDataGrid.ItemsSource = null;
-        _tableDataGrid.Columns.Clear();
-        _experimentalTableDataGrid?.Clear();
-        _previousTableDataPageButton.IsEnabled = false;
-        _nextTableDataPageButton.IsEnabled = false;
-        _tableDataPageStatus.Text = T("NoRowsLoaded");
-    }
 
     private void UpdateTableDataGridMode()
     {
-        _tableDataGrid.IsVisible = !_preferences.EnableExperimentalFeatures;
-        if (_preferences.EnableExperimentalFeatures)
-        {
-            _tableDataGrid.ItemsSource = null;
-            _tableDataGrid.Columns.Clear();
-        }
-        else if (_experimentalTableDataGrid is { } experimentalGrid)
-        {
-            experimentalGrid.Clear();
-            _tableDataGridHost.Children.Remove(experimentalGrid);
-            _experimentalTableDataGrid = null;
-        }
-
-        if (_currentTableDataPage is { } page)
-            DisplayTableDataPage(page);
+        foreach (var inspector in _tableInspectors.Values)
+            UpdateTableDataGridMode(inspector);
     }
 
-    private void DisplayTableDataPage(DatabaseTableDataPage page)
+    private void UpdateTableDataGridMode(TableInspectorView inspector)
+    {
+        inspector.Data.IsVisible = !_preferences.EnableExperimentalFeatures;
+        if (_preferences.EnableExperimentalFeatures)
+        {
+            inspector.Data.ItemsSource = null;
+            inspector.Data.Columns.Clear();
+        }
+        else if (inspector.ExperimentalGrid is { } grid)
+        {
+            grid.Clear();
+            inspector.DataHost.Children.Remove(grid);
+            inspector.ExperimentalGrid = null;
+        }
+        if (inspector.Page is { } page)
+            DisplayTableDataPage(inspector, page);
+    }
+
+    private void DisplayTableDataPage(TableInspectorView inspector, DatabaseTableDataPage page)
     {
         if (!_preferences.EnableExperimentalFeatures)
         {
-            ResultTable.Populate(_tableDataGrid, page.Columns, page.Rows, reuseColumns: true);
+            ResultTable.Populate(inspector.Data, page.Columns, page.Rows, reuseColumns: true, blobs: page.Blobs);
             return;
         }
-
-        if (_experimentalTableDataGrid is null)
+        if (inspector.ExperimentalGrid is null)
         {
-            _experimentalTableDataGrid = new ExperimentalResultsGrid(T("Data"), sortable: false);
-            _experimentalTableDataGrid.CopyRequested += async row => await CopyToClipboardAsync(
+            inspector.ExperimentalGrid = new ExperimentalResultsGrid(T("Data"), sortable: false);
+            inspector.ExperimentalGrid.CopyRequested += async row => await CopyToClipboardAsync(
                 ResultTable.FormatClipboardRow(row), T("CopyingResultRow"), T("ResultRowCopied"));
-            _tableDataGrid.IsVisible = false;
-            _tableDataGridHost.Children.Add(_experimentalTableDataGrid);
+            inspector.Data.IsVisible = false;
+            inspector.DataHost.Children.Add(inspector.ExperimentalGrid);
         }
-        _experimentalTableDataGrid.ShowRows(page.Columns, page.Rows);
+        inspector.ExperimentalGrid.ShowRows(page.Columns, page.Rows, blobs: page.Blobs);
     }
 
-    private async Task ChangeTableDataPageAsync(int direction)
+    private async Task ChangeTableDataPageAsync(TableInspectorView inspector, int direction)
     {
-        if (SelectedConnection is not { } profile || string.IsNullOrWhiteSpace(_currentTableDetailsName))
-            return;
-        var nextOffset = direction < 0 ? Math.Max(0, _currentTableDataOffset - TableDataPageSize) :
-            checked(_currentTableDataOffset + TableDataPageSize);
+        var nextOffset = direction < 0 ? Math.Max(0, inspector.Offset - TableDataPageSize) :
+            checked(inspector.Offset + TableDataPageSize);
         IReadOnlyList<object?>? cursorValues = null;
         var previous = direction < 0;
-        if (_currentTableDataPage?.HasStableOrder == true)
+        if (inspector.Page?.HasStableOrder == true)
         {
-            cursorValues = previous
-                ? _currentTableDataPage.FirstKeyValues
-                : _currentTableDataPage.LastKeyValues;
+            cursorValues = previous ? inspector.Page.FirstKeyValues : inspector.Page.LastKeyValues;
             if (cursorValues is null) return;
         }
-        await LoadTableDataPageAsync(profile, _currentTableDetailsName, nextOffset, cursorValues, previous);
+        await LoadTableDataPageAsync(inspector, nextOffset, cursorValues, previous);
     }
 
-    private async Task LoadTableDataPageAsync(
-        ConnectionProfile profile, string tableName, int offset,
+    private async Task LoadTableDataPageAsync(TableInspectorView inspector, int offset,
         IReadOnlyList<object?>? cursorValues, bool previous)
     {
         using var measurement = PerformanceMeasurement.Start();
-        var revision = _tableDataRevision;
-        _previousTableDataPageButton.IsEnabled = false;
-        _nextTableDataPageButton.IsEnabled = false;
-        _tableDataPageStatus.Text = T("LoadingRows", offset + 1, offset + TableDataPageSize);
+        var revision = ++inspector.Revision;
+        inspector.Previous.IsEnabled = false;
+        inspector.Next.IsEnabled = false;
+        inspector.PageStatus.Text = T("LoadingRows", offset + 1, offset + TableDataPageSize);
         try
         {
             measurement?.StartDataRead();
-            var page = await Task.Run(() => _sessionManager.GetTableDataPageAsync(
-                profile.Id, tableName, offset, TableDataPageSize, cursorValues, previous));
+            inspector.ReleasePage();
+            var lifetime = new CancellationTokenSource();
+            var token = lifetime.Token;
+            inspector.PageLifetime = lifetime;
+            var ready = new TaskCompletionSource<DatabaseTableDataPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _sessionManager.BrowseTablePageAsync(inspector.Profile.Id, inspector.TableName,
+                        offset, TableDataPageSize, cursorValues, previous, async (result, cancellation) =>
+                        {
+                            ready.TrySetResult(result);
+                            if (result.Blobs is not null)
+                                await Task.Delay(Timeout.Infinite, cancellation);
+                        }, token);
+                }
+                catch (Exception error) { ready.TrySetException(error); }
+            });
+            var page = await ready.Task;
             measurement?.FinishDataRead();
-            if (revision != _tableDataRevision)
-                return;
+            if (revision != inspector.Revision) return;
 
-            DisplayTableDataPage(page);
-            _currentTableDataOffset = offset;
-            _currentTableDataPage = page;
-            _previousTableDataPageButton.IsEnabled = page.HasPrevious;
-            _nextTableDataPageButton.IsEnabled = page.HasNext;
+            DisplayTableDataPage(inspector, page);
+            inspector.Offset = offset;
+            inspector.Page = page;
+            inspector.Export.IsEnabled = true;
+            inspector.Previous.IsEnabled = page.HasPrevious;
+            inspector.Next.IsEnabled = page.HasNext;
             var first = page.Rows.Count == 0 ? 0 : offset + 1;
             var last = offset + page.Rows.Count;
-            _tableDataPageStatus.Text = page.Rows.Count == 0
-                ? T("NoRowsOnPage")
-                : T("PageRows", first, last, TableDataPageSize) +
-                    (page.HasStableOrder ? T("PrimaryKeySeek") : T("OffsetPaging")) +
-                    (page.HasNext ? T("MoreRowsAvailable") : T("EndOfRows"));
-            _statusText.Text = T("RowsLoaded", page.Rows.Count, tableName, offset);
+            inspector.PageStatus.Text = page.Rows.Count == 0 ? T("NoRowsOnPage") :
+                T("PageRows", first, last, TableDataPageSize) +
+                (page.HasStableOrder ? T("PrimaryKeySeek") : T("OffsetPaging")) +
+                (page.HasNext ? T("MoreRowsAvailable") : T("EndOfRows"));
+            _statusText.Text = T("RowsLoaded", page.Rows.Count, inspector.TableName, offset);
             if (measurement is not null)
                 await ReportPerformanceAsync(measurement,
                     T("PerformanceTableDataPage", offset, page.Rows.Count, page.Columns.Count));
         }
         catch (Exception exception)
         {
-            if (revision != _tableDataRevision)
-                return;
-            _previousTableDataPageButton.IsEnabled = _currentTableDataPage?.HasPrevious == true;
-            _nextTableDataPageButton.IsEnabled = _currentTableDataPage?.HasNext == true;
-            _tableDataPageStatus.Text = T("LoadFailed");
-            ReportError(T("LoadingTableData", tableName), exception);
+            if (revision != inspector.Revision) return;
+            inspector.Previous.IsEnabled = inspector.Page?.HasPrevious == true;
+            inspector.Next.IsEnabled = inspector.Page?.HasNext == true;
+            inspector.PageStatus.Text = T("LoadFailed");
+            ReportError(T("LoadingTableData", inspector.TableName), exception);
         }
     }
 

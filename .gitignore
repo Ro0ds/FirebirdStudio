@@ -11,3 +11,5 @@ TestResults/
 .coverage/
 *.bat
 releases/
+run.ps1
+/scripts/examples/

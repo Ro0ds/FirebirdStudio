@@ -644,4 +644,12 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="SchemaTargetOnlyReview" xml:space="preserve"><value>Este objeto existe só no destino. A remoção exige revisão.</value></data>
   <data name="SchemaMigrationCounts" xml:space="preserve"><value>Diferenças com SQL {0} · Sem SQL {1}. Veja os detalhes na lista de diferenças.</value></data>
   <data name="SchemaInvalidCatalogSource" xml:space="preserve"><value>Não foi possível gerar o SQL de migração. {0}</value></data>
+  <data name="OpenBlobHint" xml:space="preserve"><value>Dê duplo clique para abrir o BLOB</value></data>
+  <data name="BlobPreviewLimit" xml:space="preserve"><value>Prévia limitada aos primeiros 64 KiB.</value></data>
+  <data name="BlobReadFailed" xml:space="preserve"><value>Não foi possível abrir o BLOB. {0}</value></data>
+  <data name="ResultExportPage" xml:space="preserve"><value>Exportar página</value></data>
+  <data name="ResultExportText" xml:space="preserve"><value>Texto separado por tabulação (.txt)</value></data>
+  <data name="ResultExportFileName" xml:space="preserve"><value>resultados</value></data>
+  <data name="ResultExportFailed" xml:space="preserve"><value>Falha ao exportar resultados</value></data>
+  <data name="ResultExportUnavailableBlobs" xml:space="preserve"><value>Execute um SELECT para exportar o conteúdo dos BLOBs deste resultado.</value></data>
 </root>

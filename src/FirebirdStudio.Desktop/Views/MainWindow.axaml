@@ -417,59 +417,7 @@
                 </Grid>
               </TabItem.Header>
             </TabItem>
-            <TabItem Header="{loc:StudioText SelectTable}" x:Name="TableDetailsTab" Classes="inspector-tab" IsVisible="False">
-              <Grid RowDefinitions="Auto,*">
-                <Border Padding="8" BorderThickness="0,0,0,1"
-                        BorderBrush="{DynamicResource StudioDividerBrush}">
-                  <TextBlock x:Name="TableDetailsTitle" Text="{loc:StudioText TableDetails}" Classes="section-title" />
-                </Border>
-                <TabControl Grid.Row="1">
-                  <TabItem Header="{loc:StudioText Fields}">
-                    <TableView x:CompileBindings="False" x:Name="TableFieldsGrid" CanUserResizeColumns="True">
-                      <TableView.Columns>
-                        <TableViewColumn Header="{loc:StudioText Field}" Binding="{Binding Name}" Width="2*" />
-                        <TableViewColumn Header="{loc:StudioText Domain}" Binding="{Binding Domain}" Width="2*" />
-                        <TableViewColumn Header="{loc:StudioText Type}" Binding="{Binding Type}" Width="2*" />
-                        <TableViewColumn Header="{loc:StudioText Null}" Binding="{Binding Nullable}" Width="Auto" />
-                        <TableViewColumn Header="{loc:StudioText Position}" Binding="{Binding Position}" Width="Auto" />
-                      </TableView.Columns>
-                    </TableView>
-                  </TabItem>
-                  <TabItem Header="{loc:StudioText Data}">
-                    <Grid RowDefinitions="Auto,*">
-                      <Border Grid.Row="0" Padding="6" BorderThickness="0,0,0,1"
-                              BorderBrush="{DynamicResource StudioDividerBrush}">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                          <Button Classes="action compact" Content="{loc:StudioText Previous}" x:Name="PreviousTableDataPageButton" IsEnabled="False" />
-                          <Button Classes="action compact" Content="{loc:StudioText Next}" x:Name="NextTableDataPageButton" IsEnabled="False" />
-                          <TextBlock x:Name="TableDataPageStatus" Text="{loc:StudioText NoRowsLoaded}" VerticalAlignment="Center" />
-                        </StackPanel>
-                      </Border>
-                      <Grid Grid.Row="1" x:Name="TableDataGridHost">
-                        <TableView x:CompileBindings="False" x:Name="TableDataGrid" CanUserResizeColumns="True" />
-                      </Grid>
-                    </Grid>
-                  </TabItem>
-                  <TabItem Header="{loc:StudioText Constraints}">
-                    <ListBox x:Name="TableConstraintsList">
-                      <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="database:DatabaseMetadataObject">
-                          <StackPanel Margin="5,4" Spacing="2">
-                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding Details}" Classes="secondary" TextWrapping="Wrap" />
-                          </StackPanel>
-                        </DataTemplate>
-                      </ListBox.ItemTemplate>
-                    </ListBox>
-                  </TabItem>
-                  <TabItem Header="DDL">
-                    <edit:TextEditor x:Name="TableDdlText" IsReadOnly="True" ShowLineNumbers="True"
-                                     WordWrap="False" HorizontalScrollBarVisibility="Auto"
-                                     VerticalScrollBarVisibility="Auto" />
-                  </TabItem>
-                </TabControl>
-              </Grid>
-            </TabItem>
+
             <TabItem IsVisible="False" x:Name="QueryHistoryTab" Header="{loc:StudioText QueryHistoryTab}">
               <views:QueryHistoryView x:Name="TabbedQueryHistory" Margin="8" />
             </TabItem>
