@@ -902,7 +902,10 @@ public sealed partial class MainWindow : Window
     private Task<bool> ConfirmDeleteConnectionAsync(ConnectionProfile profile) =>
         ConfirmConnectionActionAsync(T("DeleteConnection"), T("ConfirmDeleteConnection", profile.Name), T("Delete"));
 
-    private Task<bool> ConfirmConnectionActionAsync(string title, string message, string action)
+    private Task<bool> ConfirmConnectionActionAsync(string title, string message, string action) =>
+        ConfirmConnectionActionAsync(this, title, message, action);
+
+    internal static Task<bool> ConfirmConnectionActionAsync(Window owner, string title, string message, string action)
     {
         var confirmation = new Window
         {
@@ -940,7 +943,7 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        return confirmation.ShowDialog<bool>(this);
+        return confirmation.ShowDialog<bool>(owner);
     }
 
     private static Button CreateDialogButton(string text, Action onClick)
