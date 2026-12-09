@@ -572,4 +572,7 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="QueueElapsedHint" xml:space="preserve"><value>Tempo decorrido</value></data>
   <data name="HistoryCurrentTab" xml:space="preserve"><value>Aba atual</value></data>
   <data name="HistoryAllTabs" xml:space="preserve"><value>Histórico geral</value></data>
+  <data name="OpenBlobHint" xml:space="preserve"><value>Dê duplo clique para abrir o BLOB</value></data>
+  <data name="BlobPreviewLimit" xml:space="preserve"><value>Prévia limitada aos primeiros 64 KiB.</value></data>
+  <data name="BlobReadFailed" xml:space="preserve"><value>Não foi possível abrir o BLOB. {0}</value></data>
 </root>

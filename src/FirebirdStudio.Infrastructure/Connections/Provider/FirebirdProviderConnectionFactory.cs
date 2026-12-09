@@ -621,17 +621,29 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 }
             }
 
-            public async Task<DatabaseTableDataPage> ReadTableDataPageAsync(
+            public Task<DatabaseTableDataPage> ReadTableDataPageAsync(string tableName, int offset, int pageSize,
+                IReadOnlyList<object?>? cursorValues, bool previous, CancellationToken cancellationToken) =>
+                ReadTableDataPageCoreAsync(tableName, offset, pageSize, cursorValues, previous, null, cancellationToken);
+
+            public Task<DatabaseTableDataPage> BrowseTablePageAsync(string tableName, int offset, int pageSize,
+                IReadOnlyList<object?>? cursorValues, bool previous,
+                Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken) =>
+                ReadTableDataPageCoreAsync(tableName, offset, pageSize, cursorValues, previous, showPage, cancellationToken);
+
+            private async Task<DatabaseTableDataPage> ReadTableDataPageCoreAsync(
                 string tableName, int offset, int pageSize, IReadOnlyList<object?>? cursorValues,
-                bool previous, CancellationToken cancellationToken)
+                bool previous, Func<DatabaseTableDataPage, CancellationToken, Task>? showPage, CancellationToken cancellationToken)
             {
+                await using var transaction = showPage is null ? null : connection.BeginTransaction();
+                var blobScope = showPage is null ? null : new BlobPreviewScope();
+                Dictionary<(int Row, int Column), BlobCell>? blobs = null;
                 var primaryKeyColumns = new List<string>();
                 const string primaryKeySql =
                     "SELECT TRIM(s.RDB$FIELD_NAME) FROM RDB$RELATION_CONSTRAINTS rc " +
                     "JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = rc.RDB$INDEX_NAME " +
                     "WHERE rc.RDB$RELATION_NAME = @relationName AND rc.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY' " +
                     "ORDER BY s.RDB$FIELD_POSITION";
-                await using (var command = CreateCommand(primaryKeySql))
+                await using (var command = CreateCommand(primaryKeySql, transaction))
                 {
                     AddParameter(command, "@relationName", tableName);
                     await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -676,7 +688,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 var rows = new List<IReadOnlyList<string>>(pageSize);
                 var keyRows = new List<object?[]>(pageSize);
                 var hasMoreInDirection = false;
-                await using (var command = CreateCommand(sql))
+                await using (var command = CreateCommand(sql, transaction))
                 {
                     foreach (var parameter in parameters)
                         AddParameter(command, parameter.Name, parameter.Value);
@@ -700,7 +712,14 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
 
                         var values = new string[columns.Count];
                         for (var index = 0; index < columns.Count; index++)
+                        {
                             values[index] = placeholders[index] ?? FormatSqlValue(reader.GetValue(index));
+                            if (placeholders[index] != "[BLOB]") continue;
+                            if (reader.IsDBNull(index))
+                                values[index] = "NULL";
+                            else if (blobScope is not null)
+                                (blobs ??= [])[(rows.Count, index)] = blobScope.Capture(reader, index);
+                        }
                         rows.Add(values);
                         if (hasStableOrder)
                         {
@@ -716,6 +735,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 {
                     rows.Reverse();
                     keyRows.Reverse();
+                    blobs = blobs?.ToDictionary(pair => (rows.Count - 1 - pair.Key.Row, pair.Key.Column), pair => pair.Value);
                 }
 
                 var hasPrevious = hasStableOrder
@@ -726,9 +746,16 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                     : previous || hasMoreInDirection;
                 IReadOnlyList<object?>? firstKeyValues = keyRows.Count > 0 ? keyRows[0] : null;
                 IReadOnlyList<object?>? lastKeyValues = keyRows.Count > 0 ? keyRows[^1] : null;
-                return new DatabaseTableDataPage(
+                var page = new DatabaseTableDataPage(
                     columns, rows, offset, pageSize, hasPrevious, hasNext, hasStableOrder,
-                    firstKeyValues, lastKeyValues);
+                    firstKeyValues, lastKeyValues) { Blobs = blobs };
+                if (showPage is not null)
+                    await blobScope!.WhileBrowsingAsync(async () =>
+                    {
+                        await showPage(page, cancellationToken).ConfigureAwait(false);
+                        return true;
+                    }).ConfigureAwait(false);
+                return page;
             }
 
             public Task<SqlExecutionResult> ExecuteSqlAsync(
@@ -754,6 +781,9 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                     var columns = new List<string>();
                     var rows = new List<IReadOnlyList<string>>();
                     var sortValues = new List<IReadOnlyList<IComparable?>>();
+                    var blobScope = continueAfterPage is null ? null : new BlobPreviewScope();
+                    Dictionary<(int Row, int Column), BlobCell>? blobs = null;
+                    var hasCapturedBlob = false;
                     var hasMoreRows = false;
                     var rowsAffected = -1;
                     string? executionPlan = null;
@@ -789,8 +819,15 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                                 for (var index = 0; index < columns.Count; index++)
                                 {
                                     var dataType = reader.GetDataTypeName(index);
-                                    var rawValue = dataType.Contains("BLOB", StringComparison.OrdinalIgnoreCase)
-                                        ? "[BLOB]"
+                                    var isBlob = dataType.Contains("BLOB", StringComparison.OrdinalIgnoreCase);
+                                    var hasBlob = isBlob && !reader.IsDBNull(index);
+                                    if (hasBlob && blobScope is not null)
+                                    {
+                                        (blobs ??= [])[(rows.Count, index)] = blobScope.Capture(reader, index);
+                                        hasCapturedBlob = true;
+                                    }
+                                    var rawValue = isBlob
+                                        ? hasBlob ? (object)"[BLOB]" : DBNull.Value
                                         : dataType.Contains("ARRAY", StringComparison.OrdinalIgnoreCase)
                                             ? "[ARRAY]"
                                             : reader.GetValue(index);
@@ -838,13 +875,15 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                                 var page = new SqlExecutionResult(columns, rows, -1, true, stopwatch.Elapsed)
                                 {
                                     SortValues = sortValues,
-                                    ExecutionPlan = executionPlan
+                                    ExecutionPlan = executionPlan,
+                                    Blobs = blobs
                                 };
-                                if (!await continueAfterPage(page, cancellationToken).ConfigureAwait(false))
+                                if (!await blobScope!.WhileBrowsingAsync(() => continueAfterPage(page, cancellationToken)).ConfigureAwait(false))
                                     break;
 
                                 rows = [];
                                 sortValues = [];
+                                blobs = null;
                                 resultCharacters = 0;
                                 hasMoreRows = false;
                                 stopwatch.Restart();
@@ -852,6 +891,12 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                         }
 
                         rowsAffected = reader.RecordsAffected;
+                        if (!hasMoreRows && hasCapturedBlob && continueAfterPage is not null)
+                        {
+                            var finalPage = new SqlExecutionResult(columns, rows, rowsAffected, false, stopwatch.Elapsed)
+                                { SortValues = sortValues, ExecutionPlan = executionPlan, Blobs = blobs };
+                            await blobScope!.WhileBrowsingAsync(() => continueAfterPage(finalPage, cancellationToken)).ConfigureAwait(false);
+                        }
                     }
                 }
 

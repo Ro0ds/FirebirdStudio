@@ -54,7 +54,8 @@ public sealed partial class MainWindow
                             pageSize, PublishPageAsync, _lifetime.Token)
                         : await transaction.ReadPagesAsync(sql, request.Parameters,
                             pageSize, PublishPageAsync, _lifetime.Token);
-                    await _pages.Writer.WriteAsync(last, _lifetime.Token);
+                    if (!PublishedFinalPage)
+                        await _pages.Writer.WriteAsync(last, _lifetime.Token);
                     _pages.Writer.TryComplete();
                 }
                 catch (Exception exception)
@@ -65,6 +66,7 @@ public sealed partial class MainWindow
         }
 
         public Guid ProfileId { get; }
+        public bool PublishedFinalPage { get; private set; }
         public bool IsLoading { get; set; } = true;
 
         public ValueTask<SqlExecutionResult> ReadAsync(CancellationToken cancellationToken = default) =>
@@ -74,6 +76,7 @@ public sealed partial class MainWindow
 
         private async Task<bool> PublishPageAsync(SqlExecutionResult page, CancellationToken cancellationToken)
         {
+            PublishedFinalPage = !page.HasMoreRows;
             await _pages.Writer.WriteAsync(page, cancellationToken);
             return await _navigation.Reader.ReadAsync(cancellationToken);
         }
@@ -122,7 +125,7 @@ public sealed partial class MainWindow
         editor.PageHistory!.Add(result);
         pages.IsLoading = false;
         DisplayCachedSqlResultPage(editor);
-        if (!result.HasMoreRows)
+        if (!result.HasMoreRows && !pages.PublishedFinalPage)
             await CloseSqlResultPagesAsync(editor, keepHistory: true);
     }
 
@@ -142,7 +145,7 @@ public sealed partial class MainWindow
         var view = GetSqlOutput(editor).Results;
         if (first > 0 && (first > 1 || result.HasMoreRows))
             view.UpdateResultPageSummary(first, last, history.TotalRows, canAdvance);
-        view.SetPageNavigation(history.HasPrevious, canAdvance, hasCursor);
+        view.SetPageNavigation(history.HasPrevious, canAdvance, editor.Pages is not null);
     }
 
     private void ShowPreviousSqlResultPage(SqlEditorState editor)

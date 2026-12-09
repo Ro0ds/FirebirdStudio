@@ -17,6 +17,14 @@ internal sealed partial class TableInspectorView : UserControl
     public int Revision { get; set; }
     public int Offset { get; set; }
     public DatabaseTableDataPage? Page { get; set; }
+    public CancellationTokenSource? PageLifetime { get; set; }
+
+    public void ReleasePage()
+    {
+        PageLifetime?.Cancel();
+        PageLifetime?.Dispose();
+        PageLifetime = null;
+    }
     public ExperimentalResultsGrid? ExperimentalGrid { get; set; }
     public TextBlock Title => this.FindControl<TextBlock>("TableDetailsTitle")!;
     public TableView Fields => this.FindControl<TableView>("TableFieldsGrid")!;

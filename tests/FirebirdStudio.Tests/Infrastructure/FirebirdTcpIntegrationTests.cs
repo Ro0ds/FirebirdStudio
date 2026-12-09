@@ -164,6 +164,7 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.True(connected.Succeeded, connected.Message);
             Assert.NotNull(connected.Session);
             await VerifySqlResultPagesAsync(sessions, connected.Session, ct);
+            await VerifyBlobPreviewsAsync(sessions, connected.Session, ct);
             await VerifyRoutineMetadataAsync(sessions, connected.Session, ct);
             await VerifySqlScriptAsync(sessions, connected.Session, ct);
             await VerifyManualTransactionsAsync(sessions, connected.Session, ct);
@@ -193,6 +194,52 @@ public sealed class FirebirdTcpIntegrationTests
         {
             FbConnection.DropDatabase(FirebirdConnectionStringFactory.Build(profile, password));
         }
+    }
+
+    private static async Task VerifyBlobPreviewsAsync(FirebirdSessionManager sessions,
+        ConnectionSessionInfo session, CancellationToken token)
+    {
+        await sessions.ExecuteSqlAsync(session.ProfileId,
+            "CREATE TABLE STUDIO_BLOBS (ID INTEGER PRIMARY KEY, NOTE BLOB SUB_TYPE TEXT CHARACTER SET ISO8859_1, DATA BLOB)", token);
+        await sessions.ExecuteSqlAsync(session.ProfileId,
+            "INSERT INTO STUDIO_BLOBS (ID, NOTE, DATA) VALUES (1, 'Café', x'0102FF')", token);
+        await sessions.ExecuteSqlAsync(session.ProfileId,
+            "INSERT INTO STUDIO_BLOBS (ID) VALUES (2)", token);
+
+        await sessions.BrowseTablePageAsync(session.ProfileId, "STUDIO_BLOBS", 0, 10,
+            null, false, async (page, ct) =>
+            {
+                Assert.Equal("NULL", page.Rows[1][1]);
+                Assert.NotNull(page.Blobs);
+                Assert.Equal("Café", (await page.Blobs[(0, 1)].ReadAsync(ct)).Content);
+                Assert.Equal("0102FF", (await page.Blobs[(0, 2)].ReadAsync(ct)).Content);
+            }, token);
+
+        BlobCell? prior = null;
+        await sessions.ReadSqlPagesAsync(session, "SELECT NOTE FROM STUDIO_BLOBS ORDER BY ID", null, 1,
+            async (page, ct) =>
+            {
+                if (page.HasMoreRows)
+                {
+                    prior = page.Blobs![(0, 0)];
+                    return true;
+                }
+                Assert.NotNull(prior);
+                Assert.Equal("Café", (await prior.ReadAsync(ct)).Content);
+                return false;
+            }, token);
+
+        await sessions.ReadSqlPagesAsync(session,
+            """
+            SELECT REPLACE(CAST(RPAD('', 100, 'a') AS BLOB SUB_TYPE TEXT), 'a', RPAD('', 1024, 'b'))
+            FROM RDB$DATABASE
+            """, null, 10, async (page, ct) =>
+            {
+                var preview = await page.Blobs![(0, 0)].ReadAsync(ct);
+                Assert.True(preview.IsTruncated);
+                Assert.Equal(65536, preview.Content.Length);
+                return false;
+            }, token);
     }
 
     private static async Task VerifyManualTransactionsAsync(
