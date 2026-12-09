@@ -12,6 +12,7 @@ public sealed record SchemaDifference(SchemaChange Change, SchemaObject Object, 
     public IReadOnlyList<SchemaDependency> BlockingDependencies { get; init; } = [];
     public bool IsPsql { get; init; }
     public string? ScriptIssue { get; init; }
+    internal string? PreparationSql { get; init; }
 }
 
 public sealed record SchemaDependency(SchemaObject Object, string Name, string? Column = null, int? Arguments = null,
@@ -73,6 +74,8 @@ public static class FirebirdSchemaComparison
         var pendingViews = new List<(SchemaRelation View, SchemaRelation? Target)>();
         var deferredKeys = new List<(SchemaRelation Table, SchemaConstraint Key)>();
 
+        var indexChanges = new List<(SchemaRelation Table, SchemaConstraint Key, SchemaConstraint Existing)>();
+
         foreach (var relation in source.Relations.OrderBy(item => item.Name, StringComparer.Ordinal))
         {
             targetByName.TryGetValue(relation.Name, out var existing);
@@ -116,7 +119,7 @@ public static class FirebirdSchemaComparison
                 if (relation.RelationType != existing.RelationType)
                     differences.Add(new(SchemaChange.Different, kind, relation.Name, Describe(relation), Describe(existing)));
                 CompareColumns(relation, existing, target.SupportsColumnNullabilityDdl, differences, availableColumns);
-                CompareConstraints(relation, existing, differences, deferredKeys);
+                CompareConstraints(relation, existing, differences, deferredKeys, indexChanges);
             }
         }
 
@@ -141,6 +144,43 @@ public static class FirebirdSchemaComparison
                 availableKeys[table.Name].Add(key);
             differences.Add(new(SchemaChange.Missing, SchemaObject.Constraint,
                 $"{QuoteIdentifier(table.Name)}.{QuoteIdentifier(key.Name)}", DescribeKey(key), null, sql, table.Name));
+        }
+
+        if (indexChanges.Count > 0)
+        {
+            var occupiedIndexes = target.Relations.SelectMany(table => table.Constraints)
+                .Select(key => key.IndexName).OfType<string>()
+                .Concat(target.OtherObjects.Where(item => item.Kind == SchemaObject.Index).Select(item => item.Name))
+                .ToHashSet(StringComparer.Ordinal);
+            var replaceable = indexChanges.Where(item => HasReferenceKey(item.Key)).ToHashSet();
+            // Every occupied name must be released by a replacement that can also run.
+            while (true)
+            {
+                var releasedIndexes = replaceable.Select(item => item.Existing.IndexName).OfType<string>()
+                    .ToHashSet(StringComparer.Ordinal);
+                if (replaceable.RemoveWhere(item => item.Key.IndexName is { } name &&
+                    occupiedIndexes.Contains(name) && !releasedIndexes.Contains(name)) == 0)
+                    break;
+            }
+
+            foreach (var item in indexChanges)
+            {
+                var (table, key, existing) = item;
+                var name = QuoteIdentifier(table.Name);
+                var canReplace = replaceable.Contains(item);
+                differences.Add(new(SchemaChange.Different, SchemaObject.Constraint,
+                    $"{name}.{QuoteIdentifier(key.Name)}", DescribeConstraint(key), DescribeConstraint(existing),
+                    canReplace ? $"ALTER TABLE {name} ADD {ConstraintPrefix(key)}{DescribeConstraint(key)};" : null,
+                    table.Name)
+                {
+                    PreparationSql = canReplace
+                        ? $"ALTER TABLE {name} DROP CONSTRAINT {QuoteIdentifier(existing.Name)};"
+                        : null,
+                    ScriptIssue = canReplace ? null : !HasReferenceKey(key)
+                        ? "The referenced primary or unique key is unavailable."
+                        : $"The target index name {QuoteIdentifier(key.IndexName!)} is already in use."
+                });
+            }
         }
 
         var availableObjects = target.OtherObjects.Select(item => new SchemaDependency(item.Kind, item.Name)).ToHashSet();
@@ -322,7 +362,9 @@ public static class FirebirdSchemaComparison
 
     private static string BuildMigrationSql(IReadOnlyList<SchemaDifference> differences)
     {
-        var changes = differences.Where(item => item.Sql is not null).ToArray();
+        var changes = differences.Where(item => item.PreparationSql is not null)
+            .Select(item => item with { Sql = item.PreparationSql })
+            .Concat(differences.Where(item => item.Sql is not null)).ToArray();
         if (!changes.Any(item => item.IsPsql))
             return string.Join("\n\n", changes.Select(item => item.Sql!.TrimEnd().TrimEnd(';') + ";"));
 
@@ -398,7 +440,8 @@ public static class FirebirdSchemaComparison
     }
 
     private static void CompareConstraints(SchemaRelation source, SchemaRelation target, List<SchemaDifference> differences,
-        List<(SchemaRelation Table, SchemaConstraint Key)> deferredKeys)
+        List<(SchemaRelation Table, SchemaConstraint Key)> deferredKeys,
+        List<(SchemaRelation Table, SchemaConstraint Key, SchemaConstraint Existing)> indexChanges)
     {
         var targetKeys = target.Constraints.ToDictionary(item => item.Name, StringComparer.Ordinal);
         foreach (var key in source.Constraints)
@@ -417,7 +460,14 @@ public static class FirebirdSchemaComparison
             if (!targetKeys.Remove(key.Name, out var existing))
                 deferredKeys.Add((source, key));
             else if (DescribeConstraint(key) != DescribeConstraint(existing))
+            {
+                if (key.Type == "FOREIGN KEY" && !HasGeneratedName(key) && DescribeKey(key) == DescribeKey(existing))
+                {
+                    indexChanges.Add((source, key, existing));
+                    continue;
+                }
                 differences.Add(new(SchemaChange.Different, SchemaObject.Constraint, name, DescribeConstraint(key), DescribeConstraint(existing), TableName: source.Name));
+            }
         }
         foreach (var extra in targetKeys.Values)
             differences.Add(new(SchemaChange.TargetOnly, SchemaObject.Constraint,

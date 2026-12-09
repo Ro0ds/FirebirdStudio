@@ -24,6 +24,29 @@ public sealed class SchemaConstraintComparisonTests
         new([new SchemaRelation("CHILD", false, 0, null, [], [key], [])]);
 
     [Fact]
+    public void DropsAllChangedForeignKeysBeforeReusingTheirIndexNames()
+    {
+        var first = new SchemaConstraint("FK_FIRST", "FOREIGN KEY", ["PARENT_ID"], "PARENT",
+            ["ID"], null, null, null) { IndexName = "IX_FIRST" };
+        var second = first with { Name = "FK_SECOND", IndexName = "IX_SECOND" };
+        var parentKey = new SchemaConstraint("PK_PARENT", "PRIMARY KEY", ["ID"], null, [], null, null, null);
+        var parent = new SchemaRelation("PARENT", false, 0, null, [], [parentKey], []);
+        DatabaseSchemaSnapshot WithKeys(params SchemaConstraint[] keys) =>
+            new([parent, new SchemaRelation("CHILD", false, 0, null, [], keys, [])]);
+
+        var result = FirebirdSchemaComparison.Compare(WithKeys(first, second),
+            WithKeys(first with { IndexName = "IX_SECOND" }, second with { IndexName = "IX_FIRST" }));
+
+        Assert.Equal(2, result.Differences.Count);
+        var commands = FirebirdSqlScriptParser.Parse(result.MigrationSql);
+        Assert.Collection(commands,
+            command => Assert.Contains("DROP CONSTRAINT", command.Sql),
+            command => Assert.Contains("DROP CONSTRAINT", command.Sql),
+            command => Assert.Contains("USING INDEX \"IX_FIRST\"", command.Sql),
+            command => Assert.Contains("USING INDEX \"IX_SECOND\"", command.Sql));
+    }
+
+    [Fact]
     public void ReportsDifferentExceptionBytesWhenDecodedTextMatches()
     {
         var source = new SchemaCatalogObject(SchemaObject.Exception, "EX_TEST", "invalid �")

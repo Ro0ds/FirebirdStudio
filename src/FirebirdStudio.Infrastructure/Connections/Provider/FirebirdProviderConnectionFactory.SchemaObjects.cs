@@ -99,7 +99,11 @@ internal sealed partial class FirebirdProviderConnectionFactory
                 definitions.Add((input, $"{parameterName} {ddlType}", defaultSource is not null));
                 if (ReadName(row, 1) is null &&
                     await ReadSchemaSourceAsync(row, 18, token).ConfigureAwait(false) is { Length: > 0 } description)
-                    objects.Add(new(SchemaObject.ProcedureParameterComment, $"{name}.{parameterName}", description));
+                    objects.Add(new(SchemaObject.ProcedureParameterComment, $"{name}.{parameterName}", description)
+                    {
+                        CreateSql = $"COMMENT ON PARAMETER {name}.{parameterName} IS '{description.Replace("'", "''", StringComparison.Ordinal)}'",
+                        Dependencies = [new(SchemaObject.Procedure, name)]
+                    });
                 if (type.StartsWith("TYPE ", StringComparison.Ordinal) || Number(row, 5) is 11 or 26 or 40)
                     unsupportedProcedures.Add(name);
             }).ConfigureAwait(false);
@@ -214,13 +218,17 @@ internal sealed partial class FirebirdProviderConnectionFactory
             {
                 var name = ReadName(row, 0)!;
                 var bytes = row.IsDBNull(2) ? [] : (byte[])row.GetValue(2);
-                var (message, canGenerateSql) = FirebirdCatalogText.Decode(bytes,
+                var message = FirebirdCatalogText.Decode(bytes,
                     row.IsDBNull(1) ? string.Empty : row.GetString(1), databaseCharset);
                 objects.Add(new(SchemaObject.Exception, name, message)
                 {
                     CatalogSignature = row.IsDBNull(2) ? null : Convert.ToHexString(bytes),
-                    CreateSql = !canGenerateSql ? null :
-                        $"CREATE EXCEPTION {QuoteIdentifier(name)} '{message.Replace("'", "''", StringComparison.Ordinal)}'"
+                    // Firebird stores exception messages as NONE. Preserve the original bytes
+                    // through connections using different character sets.
+                    CreateSql = $"CREATE EXCEPTION {QuoteIdentifier(name)} " +
+                        (bytes.Any(value => value is < 32 or > 126)
+                            ? $"_NONE x'{Convert.ToHexString(bytes)}'"
+                            : $"'{message.Replace("'", "''", StringComparison.Ordinal)}'")
                 });
                 return Task.CompletedTask;
             }).ConfigureAwait(false);

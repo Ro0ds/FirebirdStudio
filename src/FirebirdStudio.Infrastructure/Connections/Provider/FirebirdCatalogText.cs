@@ -4,14 +4,14 @@ namespace FirebirdStudio.Infrastructure.Connections.Provider;
 
 internal static class FirebirdCatalogText
 {
-    public static (string Text, bool CanGenerateSql) Decode(byte[] bytes, string providerText, string? databaseCharset)
+    public static string Decode(byte[] bytes, string providerText, string? databaseCharset)
     {
         if (!providerText.Contains('\uFFFD'))
-            return (providerText, true);
+            return providerText;
 
         var utf8 = TryDecode(bytes, "utf-8");
         if (utf8 is not null)
-            return (utf8, !utf8.Contains('\uFFFD'));
+            return utf8;
 
         var charset = databaseCharset?.ToUpperInvariant() ?? "NONE";
         var encodingName = charset switch
@@ -33,7 +33,7 @@ internal static class FirebirdCatalogText
         // Untagged legacy metadata can mix UTF-8 and older client encodings.
         // An inferred decoding is suitable for display only.
         var display = TryDecode(bytes, encodingName) ?? TryDecode(bytes, "windows-1252");
-        return (display ?? providerText, false);
+        return display ?? providerText;
     }
 
     private static string? TryDecode(byte[] bytes, string encodingName)

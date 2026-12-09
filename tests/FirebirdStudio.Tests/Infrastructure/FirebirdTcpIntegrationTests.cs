@@ -256,7 +256,7 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(from, "CREATE INDEX IX_EXPRESSION_EXISTING ON CHILD_EXISTING COMPUTED BY (COALESCE(ID, 0))");
             await Execute(from, "CREATE VIEW Z_BASE AS SELECT ID FROM CHILD");
             await Execute(from, "CREATE VIEW A_DEPENDENT AS SELECT ID FROM Z_BASE");
-            await Execute(from, "CREATE EXCEPTION EX_NEW 'new exception'");
+            await Execute(from, "CREATE EXCEPTION EX_NEW _NONE x'4AE120657869737465'");
             const string createProcedure = "CREATE PROCEDURE P_SCHEMA (P INTEGER) RETURNS (R INTEGER) AS BEGIN /* literal marker /* */ IF (P < 0) THEN EXCEPTION EX_NEW; R = P; SUSPEND; END";
             await Execute(from, createProcedure);
             await Execute(from, "COMMENT ON PARAMETER P_SCHEMA.P IS 'Input parameter'");
@@ -347,7 +347,8 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("CREATE TRIGGER \"TR_SCHEMA\"", comparison.MigrationSql);
             Assert.Contains(targetSchema.SupportsSequenceOptionsDdl
                 ? "CREATE SEQUENCE \"GEN_SCHEMA\"" : "CREATE GENERATOR \"GEN_SCHEMA\"", comparison.MigrationSql);
-            Assert.Contains("CREATE EXCEPTION \"EX_NEW\"", comparison.MigrationSql);
+            Assert.Contains("CREATE EXCEPTION \"EX_NEW\" _NONE x'4AE120657869737465'", comparison.MigrationSql);
+            Assert.DoesNotContain("COMMENT ON PARAMETER", comparison.MigrationSql);
             Assert.DoesNotContain("DROP", comparison.MigrationSql);
             const string nullabilityDdl = "ALTER TABLE \"EMPRESA\" ALTER COLUMN \"COD_EMP\" SET NOT NULL";
             if (targetSchema.SupportsColumnNullabilityDdl)
@@ -373,6 +374,8 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Equal(appliedCount, progress[^1].Completed);
 
             var migrated = await sessions.GetSchemaSnapshotAsync(to, token);
+            Assert.Contains(migrated.OtherObjects, item => item.Kind == SchemaObject.Exception &&
+                item.Name == "EX_NEW" && item.CatalogSignature == "4AE120657869737465");
             var remaining = FirebirdSchemaComparison.Compare(sourceSchema, migrated).Differences;
             var extra = Assert.Single(remaining, item => item.Object == SchemaObject.Column && item.TableName == "EXISTING");
             Assert.Equal(SchemaChange.TargetOnly, extra.Change);
@@ -387,12 +390,16 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Contains("(\"LABEL\", \"ID\")", Assert.Single(migrated.OtherObjects,
                 item => item.Kind == SchemaObject.Index && item.Name == "IX_SCHEMA").Definition);
             Assert.Equal(targetSchema.SupportsColumnNullabilityDdl ? 6 : 7, remaining.Count);
-
-            var unblocked = FirebirdSchemaComparison.Compare(sourceSchema, await sessions.GetSchemaSnapshotAsync(to, token));
+            var unblocked = FirebirdSchemaComparison.Compare(sourceSchema, migrated);
             Assert.Contains("CREATE PROCEDURE \"P_SCHEMA\"", unblocked.MigrationSql);
             Assert.Contains("CREATE OR ALTER VIEW \"TRIBUTOSPAGOS\"", unblocked.MigrationSql);
             Assert.Contains("CREATE OR ALTER VIEW \"Z_TRIBUTOS_REPORT\"", unblocked.MigrationSql);
-            Assert.Equal(3, await FirebirdSchemaComparison.ApplyAsync(sessions, to, unblocked.MigrationSql, token));
+            var procedurePosition = unblocked.MigrationSql.IndexOf("CREATE PROCEDURE", StringComparison.Ordinal);
+            var commentPosition = unblocked.MigrationSql.IndexOf("COMMENT ON PARAMETER", StringComparison.Ordinal);
+            Assert.True(procedurePosition >= 0 && commentPosition > procedurePosition);
+            Assert.Equal(4, await FirebirdSchemaComparison.ApplyAsync(sessions, to, unblocked.MigrationSql, token));
+            Assert.Contains((await sessions.GetSchemaSnapshotAsync(to, token)).OtherObjects, item =>
+                item.Kind == SchemaObject.ProcedureParameterComment && item.Definition == "Input parameter");
             Assert.DoesNotContain(FirebirdSchemaComparison.Compare(sourceSchema, await sessions.GetSchemaSnapshotAsync(to, token))
                 .Differences, item => item.Object == SchemaObject.View);
         }
