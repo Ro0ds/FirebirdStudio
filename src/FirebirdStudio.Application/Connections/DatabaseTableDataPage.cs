@@ -9,4 +9,7 @@ public sealed record DatabaseTableDataPage(
     bool HasNext,
     bool HasStableOrder,
     IReadOnlyList<object?>? FirstKeyValues,
-    IReadOnlyList<object?>? LastKeyValues);
+    IReadOnlyList<object?>? LastKeyValues)
+{
+    public IReadOnlyDictionary<(int Row, int Column), BlobCell>? Blobs { get; init; }
+}
