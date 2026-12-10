@@ -109,7 +109,7 @@ public interface IFirebirdSessionManager
 
     Task BrowseTablePageAsync(Guid profileId, string tableName, int offset, int pageSize,
         IReadOnlyList<object?>? cursorValues, bool previous,
-        Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken);
+        Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken, GridFilter? filter = null);
 
     Task<SqlExecutionResult> ReadSqlPagesAsync(
         ConnectionSessionInfo session, string sql, IReadOnlyDictionary<string, object?>? parameters,

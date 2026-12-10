@@ -1,3 +1,4 @@
+using FirebirdStudio.Application.Sql;
 using System.Diagnostics;
 using System.Globalization;
 using System.Data;
@@ -644,12 +645,12 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
 
             public Task<DatabaseTableDataPage> BrowseTablePageAsync(string tableName, int offset, int pageSize,
                 IReadOnlyList<object?>? cursorValues, bool previous,
-                Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken) =>
-                ReadTableDataPageCoreAsync(tableName, offset, pageSize, cursorValues, previous, showPage, cancellationToken);
+                Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken, GridFilter? filter = null) =>
+                ReadTableDataPageCoreAsync(tableName, offset, pageSize, cursorValues, previous, showPage, cancellationToken, filter);
 
             private async Task<DatabaseTableDataPage> ReadTableDataPageCoreAsync(
                 string tableName, int offset, int pageSize, IReadOnlyList<object?>? cursorValues,
-                bool previous, Func<DatabaseTableDataPage, CancellationToken, Task>? showPage, CancellationToken cancellationToken)
+                bool previous, Func<DatabaseTableDataPage, CancellationToken, Task>? showPage, CancellationToken cancellationToken, GridFilter? filter = null)
             {
                 await using var transaction = showPage is null ? null : connection.BeginTransaction();
                 var blobScope = showPage is null ? null : new BlobPreviewScope();
@@ -680,7 +681,10 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                     : string.Empty;
 
                 var parameters = new List<(string Name, object Value)>();
-                string whereClause = string.Empty;
+                var predicates = new List<string>(2);
+                if (filter is { IsActive: true })
+                    predicates.Add(await BuildTableFilterAsync(tableName, filter, transaction, parameters, cancellationToken)
+                        .ConfigureAwait(false));
                 if (cursorValues is not null)
                 {
                     var comparison = previous ? "<" : ">";
@@ -693,13 +697,14 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                         terms.Add($"{Quote(primaryKeyColumns[index])} {comparison} @key{index}");
                         alternatives.Add("(" + string.Join(" AND ", terms) + ")");
                     }
-                    whereClause = " WHERE " + string.Join(" OR ", alternatives);
+                    predicates.Add("(" + string.Join(" OR ", alternatives) + ")");
                     for (var index = 0; index < cursorValues.Count; index++)
                         parameters.Add(("@key" + index.ToString(CultureInfo.InvariantCulture), cursorValues[index] ?? DBNull.Value));
                 }
 
                 var firstRow = cursorValues is null ? checked(offset + 1) : 1;
                 var lastRow = cursorValues is null ? checked(offset + pageSize + 1) : checked(pageSize + 1);
+                var whereClause = predicates.Count == 0 ? string.Empty : " WHERE " + string.Join(" AND ", predicates);
                 var sql = $"SELECT * FROM {quotedTable}{whereClause}{orderBy} ROWS {firstRow} TO {lastRow}";
                 var columns = new List<string>();
                 var rows = new List<IReadOnlyList<string>>(pageSize);

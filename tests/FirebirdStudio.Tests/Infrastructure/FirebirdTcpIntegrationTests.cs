@@ -167,6 +167,7 @@ public sealed class FirebirdTcpIntegrationTests
             await VerifyBlobPreviewsAsync(sessions, connected.Session, ct);
             await VerifyRoutineMetadataAsync(sessions, connected.Session, ct);
             await VerifySqlScriptAsync(sessions, connected.Session, ct);
+            await VerifyTableFiltersAsync(sessions, connected.Session, ct);
             await VerifyManualTransactionsAsync(sessions, connected.Session, ct);
 
             using var closeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -666,6 +667,39 @@ public sealed class FirebirdTcpIntegrationTests
         var persisted = await sessions.ExecuteSqlAsync(session.ProfileId,
             "SELECT ID FROM STUDIO_SCRIPT_TEST WHERE ID >= 10 ORDER BY ID", ct);
         Assert.Equal(new[] { "10", "12" }, persisted.Rows.Select(row => Assert.Single(row)));
+    }
+
+    private static async Task VerifyTableFiltersAsync(FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken token)
+    {
+        async Task Execute(string sql) => await sessions.ExecuteSqlAsync(session.ProfileId, sql, token);
+        await Execute("CREATE TABLE STUDIO_FILTER (ID INTEGER NOT NULL PRIMARY KEY, LABEL VARCHAR(80), AMOUNT DECIMAL(9,2), DUE_DATE DATE)");
+        await Execute("INSERT INTO STUDIO_FILTER VALUES (1, 'other', 25.00, NULL)");
+        await Execute("INSERT INTO STUDIO_FILTER VALUES (2, 'O''Reilly 50%', 10.60, '2026-12-10')");
+        await Execute("INSERT INTO STUDIO_FILTER VALUES (3, 'o''reilly 50% again', 20.00, '2026-12-11')");
+        await Execute("INSERT INTO STUDIO_FILTER VALUES (4, 'O''Reilly 50% too small', 2.00, NULL)");
+
+        var filter = new GridFilter("o'Reilly 50%",
+            [new(2, "AMOUNT", GridFilterOperator.Greater, "10.50"),
+             new(3, "DUE_DATE", GridFilterOperator.GreaterOrEqual, "2026-12-10")]);
+        var first = await Read(0, null, false, filter);
+        Assert.Equal("2", Assert.Single(first.Rows)[0]);
+        Assert.True(first.HasNext);
+        var next = await Read(1, first.LastKeyValues, false, filter);
+        Assert.Equal("3", Assert.Single(next.Rows)[0]);
+        Assert.False(next.HasNext);
+        Assert.Equal("2", Assert.Single((await Read(0, next.FirstKeyValues, true, filter)).Rows)[0]);
+
+        var any = new GridFilter("", [new(1, "LABEL", GridFilterOperator.StartsWith, "O'REILLY"),
+            new(3, "DUE_DATE", GridFilterOperator.IsNull, "")], MatchAny: true);
+        Assert.Equal("1", Assert.Single((await Read(0, null, false, any)).Rows)[0]);
+
+        async Task<DatabaseTableDataPage> Read(int offset, IReadOnlyList<object?>? cursor, bool previous, GridFilter request)
+        {
+            DatabaseTableDataPage? page = null;
+            await sessions.BrowseTablePageAsync(session.ProfileId, "STUDIO_FILTER", offset, 1, cursor, previous,
+                (result, _) => { page = result; return Task.CompletedTask; }, token, request);
+            return Assert.IsType<DatabaseTableDataPage>(page);
+        }
     }
 
     private static async Task VerifySqlResultPagesAsync(

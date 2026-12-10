@@ -3351,6 +3351,29 @@ public sealed partial class MainWindow : Window
         EnableMiddleClickClose(tab, () => { CloseTableDetailsTab(tab, inspector); return Task.CompletedTask; });
         inspector.Constraints.Tag = profile;
         inspector.Constraints.DoubleTapped += OnConstraintDoubleTapped;
+        inspector.ApplyFilter.Click += async (_, _) => await ApplyTableFilterAsync(inspector);
+        inspector.FilterSearch.KeyDown += async (_, args) =>
+        {
+            if (args.Key != Key.Enter || !inspector.ApplyFilter.IsEnabled)
+                return;
+            args.Handled = true;
+            await ApplyTableFilterAsync(inspector);
+        };
+        inspector.AdvancedFilter.Click += async (_, _) =>
+        {
+            if (inspector.Page is not { Columns.Count: > 0 } page)
+                return;
+            var filter = await GridFilterDialog.ShowAsync(this, page.Columns,
+                inspector.Filter with { Search = inspector.FilterSearch.Text?.Trim() ?? string.Empty },
+                T("TableFilterScope"));
+            if (filter is not null)
+                await LoadTableDataPageAsync(inspector, 0, null, false, filter);
+        };
+        inspector.ClearFilter.Click += async (_, _) =>
+        {
+            inspector.FilterSearch.Text = string.Empty;
+            await LoadTableDataPageAsync(inspector, 0, null, false, GridFilter.Empty);
+        };
         inspector.Previous.Click += async (_, _) => await ChangeTableDataPageAsync(inspector, -1);
         inspector.Next.Click += async (_, _) => await ChangeTableDataPageAsync(inspector, 1);
         ApplySqlSyntaxHighlighting(inspector.Ddl);
@@ -3459,21 +3482,25 @@ public sealed partial class MainWindow : Window
         await LoadTableDataPageAsync(inspector, nextOffset, cursorValues, previous);
     }
 
+    private Task ApplyTableFilterAsync(TableInspectorView inspector) =>
+        LoadTableDataPageAsync(inspector, 0, null, false,
+            inspector.Filter with { Search = inspector.FilterSearch.Text?.Trim() ?? string.Empty });
+
     private async Task LoadTableDataPageAsync(TableInspectorView inspector, int offset,
-        IReadOnlyList<object?>? cursorValues, bool previous)
+        IReadOnlyList<object?>? cursorValues, bool previous, GridFilter? filter = null)
     {
+        filter ??= inspector.Filter;
         using var measurement = PerformanceMeasurement.Start();
         var revision = ++inspector.Revision;
-        inspector.Previous.IsEnabled = false;
-        inspector.Next.IsEnabled = false;
+        inspector.Previous.IsEnabled = inspector.Next.IsEnabled = false;
+        inspector.ApplyFilter.IsEnabled = inspector.AdvancedFilter.IsEnabled = inspector.ClearFilter.IsEnabled = false;
         inspector.PageStatus.Text = T("LoadingRows", offset + 1, offset + TableDataPageSize);
+        var lifetime = new CancellationTokenSource();
+        inspector.PendingPageLifetime = lifetime;
         try
         {
             measurement?.StartDataRead();
-            inspector.ReleasePage();
-            var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
-            inspector.PageLifetime = lifetime;
             var ready = new TaskCompletionSource<DatabaseTableDataPage>(TaskCreationOptions.RunContinuationsAsynchronously);
             _ = Task.Run(async () =>
             {
@@ -3485,7 +3512,7 @@ public sealed partial class MainWindow : Window
                             ready.TrySetResult(result);
                             if (result.Blobs is not null)
                                 await Task.Delay(Timeout.Infinite, cancellation);
-                        }, token);
+                        }, token, filter);
                 }
                 catch (Exception error) { ready.TrySetException(error); }
             });
@@ -3494,8 +3521,12 @@ public sealed partial class MainWindow : Window
             if (revision != inspector.Revision) return;
 
             DisplayTableDataPage(inspector, page);
+            inspector.PendingPageLifetime = null;
+            inspector.ReleasePage();
+            inspector.PageLifetime = lifetime;
             inspector.Offset = offset;
             inspector.Page = page;
+            inspector.Filter = filter;
             inspector.Export.IsEnabled = true;
             inspector.Previous.IsEnabled = page.HasPrevious;
             inspector.Next.IsEnabled = page.HasNext;
@@ -3505,6 +3536,8 @@ public sealed partial class MainWindow : Window
                 T("PageRows", first, last, TableDataPageSize) +
                 (page.HasStableOrder ? T("PrimaryKeySeek") : T("OffsetPaging")) +
                 (page.HasNext ? T("MoreRowsAvailable") : T("EndOfRows"));
+            if (filter.IsActive)
+                inspector.PageStatus.Text = T("GridFilterActive") + " · " + inspector.PageStatus.Text;
             _statusText.Text = T("RowsLoaded", page.Rows.Count, inspector.TableName, offset);
             if (measurement is not null)
                 await ReportPerformanceAsync(measurement,
@@ -3517,6 +3550,21 @@ public sealed partial class MainWindow : Window
             inspector.Next.IsEnabled = inspector.Page?.HasNext == true;
             inspector.PageStatus.Text = T("LoadFailed");
             ReportError(T("LoadingTableData", inspector.TableName), exception);
+        }
+        finally
+        {
+            if (ReferenceEquals(inspector.PendingPageLifetime, lifetime))
+            {
+                inspector.PendingPageLifetime = null;
+                lifetime.Cancel();
+                lifetime.Dispose();
+            }
+            if (revision == inspector.Revision)
+            {
+                inspector.ApplyFilter.IsEnabled = true;
+                inspector.AdvancedFilter.IsEnabled = inspector.Page is { Columns.Count: > 0 };
+                inspector.ClearFilter.IsEnabled = true;
+            }
         }
     }
 
@@ -3838,10 +3886,9 @@ public sealed partial class MainWindow : Window
 
         public void Complete(TextArea textArea, ISegment completionSegment, EventArgs insertionRequestEventArgs)
         {
-            var caretOffset = textArea.Caret.Offset;
-            var prefix = SqlCompletionCatalog.GetPrefix(textArea.Document.Text, caretOffset);
-            var replacementOffset = caretOffset - prefix.Length;
-            textArea.Document.Replace(replacementOffset, prefix.Length, suggestion.InsertText);
+            var (offset, length) = SqlCompletionCatalog.GetReplacementRange(textArea.Document.Text, textArea.Caret.Offset);
+            textArea.Document.Replace(offset, length, suggestion.InsertText);
+            textArea.Caret.Offset = offset + suggestion.InsertText.Length;
         }
     }
 

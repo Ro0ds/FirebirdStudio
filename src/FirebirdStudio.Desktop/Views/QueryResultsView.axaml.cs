@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using FirebirdStudio.Application.Connections;
+using FirebirdStudio.Application.Sql;
 using static FirebirdStudio.Desktop.Services.StudioText;
 
 namespace FirebirdStudio.Desktop.Views;
@@ -47,6 +48,8 @@ public sealed partial class QueryResultsView : UserControl
     internal static readonly IComparer<IComparable?> SortValueComparer = Comparer<IComparable?>.Create(CompareSortValues);
     private ResultTableRow[] _resultRows = [];
     private SqlExecutionResult? _currentResult;
+    private SqlExecutionResult? _unfilteredResult;
+    private GridFilter _filter = GridFilter.Empty;
     private string? _executionPlan;
     private ExperimentalResultsGrid? _experimentalGrid;
     private bool _experimentalGridEnabled;
@@ -85,7 +88,25 @@ public sealed partial class QueryResultsView : UserControl
         ScriptResultBox.SelectionChanged += (_, _) =>
         {
             if (ScriptResultBox.SelectedItem is ScriptQueryResult result)
+            {
+                _filter = _filter with { Rules = [] };
                 ShowResult(result.Result);
+            }
+        };
+        ResultFilterSearchBox.TextChanged += (_, _) => SetResultFilter(
+            _filter with { Search = ResultFilterSearchBox.Text?.Trim() ?? string.Empty });
+        ClearResultFilterButton.Click += (_, _) =>
+        {
+            ResultFilterSearchBox.Text = string.Empty;
+            SetResultFilter(GridFilter.Empty);
+        };
+        AdvancedResultFilterButton.Click += async (_, _) =>
+        {
+            if (_unfilteredResult is not { } result || TopLevel.GetTopLevel(this) is not Window owner)
+                return;
+            var filter = await GridFilterDialog.ShowAsync(owner, result.Columns, _filter, T("ResultFilterScope"));
+            if (filter is not null && ReferenceEquals(result, _unfilteredResult))
+                SetResultFilter(filter);
         };
         QueryResultsGrid.SelectionChanged += (_, _) => UpdateCopyAvailability();
         QueryResultsGrid.ContainerPrepared += OnResultRowPrepared;
@@ -165,13 +186,16 @@ public sealed partial class QueryResultsView : UserControl
 
     internal void ShowResult(SqlExecutionResult result, long first = 0)
     {
+        _unfilteredResult = result.Columns.Count > 0 ? result : null;
+        ResultFilterBar.IsVisible = _unfilteredResult is not null;
         _executionPlan = string.IsNullOrWhiteSpace(result.ExecutionPlan) ? null : result.ExecutionPlan;
         var summary = T("StatementCompleted");
         if (result.Columns.Count > 0)
         {
             var changingPage = first > 0 && _currentResult is not null;
-            _currentResult = result;
-            DisplayResultGrid(result, changingPage);
+            _currentResult = _filter.ApplyToPage(result);
+            DisplayResultGrid(_currentResult, changingPage);
+            UpdateFilterStatus();
             var count = result.Rows.Count;
             summary = result.HasMoreRows
                 ? T(count == 1 ? "OneRowShown" : "RowsShown", count)
@@ -185,6 +209,20 @@ public sealed partial class QueryResultsView : UserControl
             _currentResult = null;
 
         ShowStatus(Status.Completed, summary, result.Elapsed, result.HasMoreRows);
+    }
+
+    private void SetResultFilter(GridFilter filter)
+    {
+        _filter = filter;
+        if (_unfilteredResult is { } result)
+            ShowResult(result);
+    }
+
+    private void UpdateFilterStatus()
+    {
+        ClearResultFilterButton.IsEnabled = _filter.IsActive;
+        ResultFilterStatus.Text = _filter.IsActive && _currentResult is { } filtered && _unfilteredResult is { } original
+            ? T("ResultFilterMatches", filtered.Rows.Count, original.Rows.Count) : null;
     }
 
     private void DisplayResultGrid(SqlExecutionResult result, bool nextPage)
@@ -232,6 +270,10 @@ public sealed partial class QueryResultsView : UserControl
         if (status != Status.Completed)
         {
             _executionPlan = null;
+            _unfilteredResult = null;
+            _filter = GridFilter.Empty;
+            ResultFilterBar.IsVisible = false;
+            ResultFilterSearchBox.Text = string.Empty;
             ScriptResultSelector.IsVisible = false;
             ScriptResultBox.ItemsSource = null;
         }

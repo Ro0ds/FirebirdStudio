@@ -1,3 +1,4 @@
+using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Core.Database;
 using FirebirdStudio.Application.Connections;
 
@@ -23,7 +24,7 @@ internal interface IFirebirdProviderConnection : IAsyncDisposable
     Task<SqlExecutionResult> ExecuteSqlAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken);
     Task<DatabaseTableDataPage> BrowseTablePageAsync(string tableName, int offset, int pageSize,
         IReadOnlyList<object?>? cursorValues, bool previous,
-        Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken) =>
+        Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken, GridFilter? filter = null) =>
         throw new NotSupportedException();
     Task<SqlExecutionResult> ReadSqlPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters,
         int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,

@@ -148,6 +148,17 @@ public static partial class SqlCompletionCatalog
         return Regex.Match(documentText[..caretOffset], @"[\w$]*$", RegexOptions.CultureInvariant).Value;
     }
 
+    public static (int Offset, int Length) GetReplacementRange(string documentText, int caretOffset)
+    {
+        caretOffset = Math.Clamp(caretOffset, 0, documentText.Length);
+        var prefix = GetPrefix(documentText, caretOffset);
+        var suffix = CompletionSuffix().Match(documentText, caretOffset);
+        return (caretOffset - prefix.Length, prefix.Length + suffix.Length);
+    }
+
+    [GeneratedRegex(@"\G[\w$]*", RegexOptions.CultureInvariant)]
+    private static partial Regex CompletionSuffix();
+
     private static bool IsTypeContext(string cleanTextBeforeCaret)
     {
         var lastWord = Regex.Match(cleanTextBeforeCaret, @"(?<word>[A-Za-z_][\w$]*)\s*$").Groups["word"].Value;
