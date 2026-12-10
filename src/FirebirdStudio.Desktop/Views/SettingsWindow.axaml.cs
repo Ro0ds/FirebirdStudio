@@ -29,7 +29,7 @@ internal sealed partial class SettingsWindow : Window
         _editedTheme = preferences.Theme == "Dark" ? "Dark" : "Light";
         InitializeComponent();
 
-        EmbeddedEnginesSettingsTab.IsVisible = EmbeddedFirebirdInstaller.IsSupported;
+        EmbeddedEnginesSettingsSection.IsVisible = EmbeddedFirebirdInstaller.IsSupported;
         EmbeddedDownloadBox.SelectedIndex = preferences.DownloadAllEmbeddedEngines ? 1 : 0;
         ShowConnectionDialogsBox.IsChecked = preferences.ShowConnectionDialogsOnDoubleClick;
         SqlResultPageSizeBox.Value = preferences.SqlResultPageSize;
@@ -172,7 +172,7 @@ internal sealed partial class SettingsWindow : Window
     {
         using var cancellation = new CancellationTokenSource();
         _engineDownload = cancellation;
-        SettingsTabs.SelectedItem = EmbeddedEnginesSettingsTab;
+        SettingsTabs.SelectedItem = ConnectionsSettingsPage;
         SettingsTabs.IsEnabled = SaveSettingsButton.IsEnabled = false;
         EmbeddedDownloadStatus.IsVisible = true;
         EmbeddedDownloadStatus.Classes.Set("error", false);

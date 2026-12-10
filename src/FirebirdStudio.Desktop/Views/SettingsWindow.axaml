@@ -3,13 +3,18 @@
         xmlns:loc="using:FirebirdStudio.Desktop.Services"
         xmlns:colors="clr-namespace:Avalonia.Controls;assembly=Avalonia.Controls.ColorPicker"
         x:Class="FirebirdStudio.Desktop.Views.SettingsWindow"
-        Width="760"
+        Width="860"
         Height="720"
-        MinWidth="540"
+        MinWidth="680"
         MinHeight="420"
         WindowStartupLocation="CenterOwner"
         Title="{loc:StudioText Settings}">
   <Window.Styles>
+    <Style Selector="TabControl.settings-navigation > TabItem">
+      <Setter Property="MinWidth" Value="144" />
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
     <Style Selector="colors|ColorPicker.theme-color">
       <Setter Property="IsAlphaEnabled" Value="False" />
       <Setter Property="IsAlphaVisible" Value="False" />
@@ -18,150 +23,217 @@
     </Style>
   </Window.Styles>
   <Grid Margin="18" RowDefinitions="*,Auto,Auto" RowSpacing="12">
-    <TabControl x:Name="SettingsTabs">
+    <TabControl x:Name="SettingsTabs" TabStripPlacement="Left" Classes="settings-navigation"
+                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
       <TabControl.ItemsPanel>
         <ItemsPanelTemplate>
-          <WrapPanel />
+          <StackPanel Orientation="Vertical" Spacing="4" Margin="0,0,12,0" />
         </ItemsPanelTemplate>
       </TabControl.ItemsPanel>
-      <TabItem Header="{loc:StudioText KeyboardShortcuts}">
-        <StackPanel Spacing="12" Margin="0,10">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock Text="{loc:StudioText ExecuteSql}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" x:Name="ExecuteSqlShortcutBox" MinWidth="100"
-                      AutomationProperties.Name="{loc:StudioText ExecuteSqlShortcut}" />
-          </Grid>
-          <Button x:Name="ResetShortcutButton" Content="{loc:StudioText RestoreDefault}" Classes="action" />
-        </StackPanel>
-      </TabItem>
-      <TabItem Header="{loc:StudioText Connections}">
-        <StackPanel Spacing="8" Margin="0,10">
-          <CheckBox x:Name="ShowConnectionDialogsBox" Content="{loc:StudioText ShowConnectionDialogsOnDoubleClick}" />
-          <TextBlock Text="{loc:StudioText ShowConnectionDialogsOnDoubleClickHint}" TextWrapping="Wrap" />
-        </StackPanel>
-      </TabItem>
-      <TabItem Header="{loc:StudioText Results}">
-        <StackPanel Spacing="8" Margin="0,10">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock Text="{loc:StudioText SqlResultPageSize}" VerticalAlignment="Center" />
-            <NumericUpDown Grid.Column="1" x:Name="SqlResultPageSizeBox" Minimum="1" Maximum="500"
-                           Increment="50" FormatString="0" Width="125"
-                           AutomationProperties.Name="{loc:StudioText SqlResultPageSize}" />
-          </Grid>
-          <CheckBox x:Name="ExperimentalFeaturesBox" Content="{loc:StudioText EnableExperimentalFeatures}" />
-          <TextBlock Text="{loc:StudioText ExperimentalFeaturesHint}" Classes="secondary" TextWrapping="Wrap" />
-        </StackPanel>
-      </TabItem>
-      <TabItem Header="{loc:StudioText SqlFormatting}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="8" Margin="0,10,4,0">
-            <CheckBox x:Name="CustomLayoutBox" Content="{loc:StudioText FormatterCustomLayout}" />
-            <TextBlock Text="{loc:StudioText FormatterLayoutHint}" TextWrapping="Wrap" />
-            <TextBox x:Name="FormatterLayoutBox" AcceptsReturn="True" MaxLength="2048" Height="135" FontFamily="monospace"
-                     AutomationProperties.Name="{loc:StudioText FormatterCustomLayout}" />
-            <TextBlock x:Name="FormatterLayoutError" Classes="error" IsVisible="False"
-                       Text="{loc:StudioText FormatterLayoutInvalid}" TextWrapping="Wrap" />
-            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
-              <TextBlock Text="{loc:StudioText FormatterIndent}" VerticalAlignment="Center" />
-              <NumericUpDown Grid.Column="1" x:Name="FormatterIndentBox" Minimum="1" Maximum="16" FormatString="0"
-                             AutomationProperties.Name="{loc:StudioText FormatterIndent}" />
-              <TextBlock Grid.Row="1" Text="{loc:StudioText FormatterSemicolon}" VerticalAlignment="Center" />
-              <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FormatterSemicolonBox"
-                        AutomationProperties.Name="{loc:StudioText FormatterSemicolon}">
-                <ComboBoxItem Content="{loc:StudioText FormatterSemicolonPreserve}" />
-                <ComboBoxItem Content="{loc:StudioText FormatterSemicolonAdd}" />
-                <ComboBoxItem Content="{loc:StudioText FormatterSemicolonRemove}" />
-              </ComboBox>
-              <CheckBox Grid.Row="2" x:Name="FormatterWrapBox" Content="{loc:StudioText FormatterWrap}" />
-              <NumericUpDown Grid.Row="2" Grid.Column="1" x:Name="FormatterWrapColumnBox" Minimum="40" Maximum="240"
-                             FormatString="0" AutomationProperties.Name="{loc:StudioText FormatterWrap}" />
-            </Grid>
-            <TextBlock Text="{loc:StudioText FormatterPreview}" Classes="section-title" />
-            <TextBox x:Name="FormatterPreviewBox" AcceptsReturn="True" IsReadOnly="True" Height="150" FontFamily="monospace"
-                     AutomationProperties.Name="{loc:StudioText FormatterPreview}" />
-            <Button x:Name="ResetFormatterButton" Content="{loc:StudioText RestoreDefault}" Classes="action" />
+      <TabItem AutomationProperties.Name="{loc:StudioText General}">
+        <TabItem.Header>
+          <StackPanel Classes="action-label">
+            <PathIcon Classes="action-icon" Data="{StaticResource ActionSettingsIcon}" />
+            <TextBlock Text="{loc:StudioText General}" />
           </StackPanel>
-        </ScrollViewer>
-      </TabItem>
-      <TabItem Header="{loc:StudioText Appearance}" x:Name="AppearanceSettingsTab">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="12" Margin="0,10,4,0">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{loc:StudioText ThemeColors}" Classes="section-title" VerticalAlignment="Center" />
-              <ComboBox Grid.Column="1" x:Name="PaletteThemeBox" MinWidth="100"
-                        AutomationProperties.Name="{loc:StudioText ThemeToCustomize}">
-                <ComboBoxItem Content="{loc:StudioText ThemeLight}" Tag="Light" />
-                <ComboBoxItem Content="{loc:StudioText ThemeDark}" Tag="Dark" />
-              </ComboBox>
-            </Grid>
-            <Grid ColumnDefinitions="*,108,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="7">
-              <TextBlock Text="{loc:StudioText Accent}" VerticalAlignment="Center" />
-              <TextBox Grid.Column="1" x:Name="AccentColorBox" PlaceholderText="#RRGGBB"
-                       AutomationProperties.Name="{loc:StudioText AccentHex}" />
-              <colors:ColorPicker Grid.Column="2" x:Name="AccentColorPicker" Classes="theme-color"
-                                  AutomationProperties.Name="{loc:StudioText ChooseAccent}" ToolTip.Tip="{loc:StudioText ChooseAccent}" />
-              <TextBlock Grid.Row="1" Text="{loc:StudioText SqlSelectionBackground}" VerticalAlignment="Center" />
-              <TextBox Grid.Row="1" Grid.Column="1" x:Name="SelectionBackgroundBox" PlaceholderText="#RRGGBB"
-                       AutomationProperties.Name="{loc:StudioText SqlSelectionBackgroundHex}" />
-              <colors:ColorPicker Grid.Row="1" Grid.Column="2" x:Name="SelectionBackgroundPicker" Classes="theme-color"
-                                  AutomationProperties.Name="{loc:StudioText ChooseSqlSelectionBackground}"
-                                  ToolTip.Tip="{loc:StudioText ChooseSqlSelectionBackground}" />
-              <TextBlock Grid.Row="2" Text="{loc:StudioText SqlSelectionText}" VerticalAlignment="Center" />
-              <TextBox Grid.Row="2" Grid.Column="1" x:Name="SelectionForegroundBox" PlaceholderText="#RRGGBB"
-                       AutomationProperties.Name="{loc:StudioText SqlSelectionTextHex}" />
-              <colors:ColorPicker Grid.Row="2" Grid.Column="2" x:Name="SelectionForegroundPicker" Classes="theme-color"
-                                  AutomationProperties.Name="{loc:StudioText ChooseSqlSelectionText}"
-                                  ToolTip.Tip="{loc:StudioText ChooseSqlSelectionText}" />
-            </Grid>
-            <Border x:Name="PalettePreviewSurface" Padding="10" CornerRadius="4" BorderThickness="1"
-                    BorderBrush="{DynamicResource StudioDividerBrush}">
+        </TabItem.Header>
+        <Border BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="1,0,0,0">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="22,6,16,20" Spacing="24">
               <StackPanel Spacing="8">
-                <TextBlock x:Name="PalettePreviewTitle" Text="{loc:StudioText Preview}" Classes="panel-title" />
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                  <Border x:Name="AccentPreview" Padding="8,4" CornerRadius="3">
-                    <TextBlock x:Name="AccentPreviewText" Text="{loc:StudioText Execute}" />
-                  </Border>
-                  <Border Grid.Column="1" x:Name="SelectionPreview" Padding="6,4" BorderThickness="1" HorizontalAlignment="Left">
-                    <TextBlock x:Name="SelectionPreviewText" Text="SELECT ID FROM ORDERS"
-                               FontFamily="{StaticResource StudioMonospaceFont}" />
-                  </Border>
+                <TextBlock Text="{loc:StudioText Language}" Classes="section-title" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="{loc:StudioText InterfaceLanguage}" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" x:Name="InterfaceLanguageBox" MinWidth="156"
+                            AutomationProperties.Name="{loc:StudioText InterfaceLanguage}">
+                    <ComboBoxItem Content="English" Tag="en-US" />
+                    <ComboBoxItem Content="Português (Brasil)" Tag="pt-BR" />
+                  </ComboBox>
                 </Grid>
-                <TextBlock x:Name="SelectionContrastText" />
+                <TextBlock Text="{loc:StudioText LanguageRestartHint}"
+                           Classes="secondary" TextWrapping="Wrap" />
               </StackPanel>
-            </Border>
-            <Button x:Name="ResetThemeColorsButton" Classes="action" Content="{loc:StudioText RestoreThemeDefaults}" />
+              <StackPanel Spacing="8">
+                <TextBlock Text="{loc:StudioText ExperimentalFeaturesTitle}" Classes="section-title" />
+                <CheckBox x:Name="ExperimentalFeaturesBox" Content="{loc:StudioText EnableExperimentalFeatures}" />
+                <TextBlock Text="{loc:StudioText ExperimentalFeaturesHint}" Classes="secondary" TextWrapping="Wrap" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </TabItem>
+      <TabItem AutomationProperties.Name="{loc:StudioText SqlEditor}">
+        <TabItem.Header>
+          <StackPanel Classes="action-label">
+            <PathIcon Classes="action-icon" Data="{StaticResource SqlEditorTabIcon}" />
+            <TextBlock Text="{loc:StudioText SqlEditor}" />
           </StackPanel>
-        </ScrollViewer>
+        </TabItem.Header>
+        <Border BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="1,0,0,0">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="22,6,16,20" Spacing="24">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{loc:StudioText KeyboardShortcuts}" Classes="section-title" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="{loc:StudioText ExecuteSql}" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" x:Name="ExecuteSqlShortcutBox" MinWidth="100"
+                            AutomationProperties.Name="{loc:StudioText ExecuteSqlShortcut}" />
+                </Grid>
+                <Button x:Name="ResetShortcutButton" Classes="action" AutomationProperties.Name="{loc:StudioText RestoreDefault}">
+                  <StackPanel Classes="action-label">
+                    <PathIcon Classes="action-icon" Data="{StaticResource ActionRestoreIcon}" />
+                    <TextBlock Text="{loc:StudioText RestoreDefault}" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+              <StackPanel Spacing="8">
+                <TextBlock Text="{loc:StudioText Results}" Classes="section-title" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="{loc:StudioText SqlResultPageSize}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <NumericUpDown Grid.Column="1" x:Name="SqlResultPageSizeBox" Minimum="1" Maximum="500"
+                                 Increment="50" FormatString="0" Width="125"
+                                 AutomationProperties.Name="{loc:StudioText SqlResultPageSize}" />
+                </Grid>
+              </StackPanel>
+              <StackPanel Spacing="8">
+                <TextBlock Text="{loc:StudioText SqlFormatting}" Classes="section-title" />
+                <CheckBox x:Name="CustomLayoutBox" Content="{loc:StudioText FormatterCustomLayout}" />
+                <TextBlock Text="{loc:StudioText FormatterLayoutHint}" TextWrapping="Wrap" />
+                <TextBox x:Name="FormatterLayoutBox" AcceptsReturn="True" MaxLength="2048" Height="135" FontFamily="monospace"
+                         AutomationProperties.Name="{loc:StudioText FormatterCustomLayout}" />
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                  <TextBlock Text="{loc:StudioText FormatterIndent}" VerticalAlignment="Center" />
+                  <NumericUpDown Grid.Column="1" x:Name="FormatterIndentBox" Minimum="1" Maximum="16" FormatString="0"
+                                 AutomationProperties.Name="{loc:StudioText FormatterIndent}" />
+                  <TextBlock Grid.Row="1" Text="{loc:StudioText FormatterSemicolon}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FormatterSemicolonBox"
+                            AutomationProperties.Name="{loc:StudioText FormatterSemicolon}">
+                    <ComboBoxItem Content="{loc:StudioText FormatterSemicolonPreserve}" />
+                    <ComboBoxItem Content="{loc:StudioText FormatterSemicolonAdd}" />
+                    <ComboBoxItem Content="{loc:StudioText FormatterSemicolonRemove}" />
+                  </ComboBox>
+                  <CheckBox Grid.Row="2" x:Name="FormatterWrapBox" Content="{loc:StudioText FormatterWrap}" />
+                  <NumericUpDown Grid.Row="2" Grid.Column="1" x:Name="FormatterWrapColumnBox" Minimum="40" Maximum="240"
+                                 FormatString="0" AutomationProperties.Name="{loc:StudioText FormatterWrap}" />
+                </Grid>
+                <TextBlock Text="{loc:StudioText FormatterPreview}" Classes="section-title" />
+                <TextBox x:Name="FormatterPreviewBox" AcceptsReturn="True" IsReadOnly="True" Height="150" FontFamily="monospace"
+                         AutomationProperties.Name="{loc:StudioText FormatterPreview}" />
+                <Button x:Name="ResetFormatterButton" Classes="action" AutomationProperties.Name="{loc:StudioText RestoreDefault}">
+                  <StackPanel Classes="action-label">
+                    <PathIcon Classes="action-icon" Data="{StaticResource ActionRestoreIcon}" />
+                    <TextBlock Text="{loc:StudioText RestoreDefault}" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
       </TabItem>
-      <TabItem Header="{loc:StudioText Language}">
-        <StackPanel Spacing="12" Margin="0,10">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock Text="{loc:StudioText InterfaceLanguage}" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="1" x:Name="InterfaceLanguageBox" MinWidth="156"
-                      AutomationProperties.Name="{loc:StudioText InterfaceLanguage}">
-              <ComboBoxItem Content="English" Tag="en-US" />
-              <ComboBoxItem Content="Português (Brasil)" Tag="pt-BR" />
-            </ComboBox>
-          </Grid>
-          <TextBlock Text="{loc:StudioText LanguageRestartHint}"
-                     Classes="secondary" TextWrapping="Wrap" />
-        </StackPanel>
+      <TabItem x:Name="ConnectionsSettingsPage" AutomationProperties.Name="{loc:StudioText Connections}">
+        <TabItem.Header>
+          <StackPanel Classes="action-label">
+            <PathIcon Classes="action-icon" Data="{StaticResource ActionConnectIcon}" />
+            <TextBlock Text="{loc:StudioText Connections}" />
+          </StackPanel>
+        </TabItem.Header>
+        <Border BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="1,0,0,0">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="22,6,16,20" Spacing="24">
+              <StackPanel Spacing="8">
+                <CheckBox x:Name="ShowConnectionDialogsBox" Content="{loc:StudioText ShowConnectionDialogsOnDoubleClick}" />
+                <TextBlock Text="{loc:StudioText ShowConnectionDialogsOnDoubleClickHint}" Classes="secondary" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel x:Name="EmbeddedEnginesSettingsSection" Spacing="8">
+                <TextBlock Text="{loc:StudioText EmbeddedEngines}" Classes="section-title" />
+                <TextBlock Text="{loc:StudioText EmbeddedDownloadPolicy}" />
+                <ComboBox x:Name="EmbeddedDownloadBox" MinWidth="200" AutomationProperties.Name="{loc:StudioText EmbeddedDownloadPolicy}">
+                  <ComboBoxItem Content="{loc:StudioText DownloadFirebirdOnDemand}" />
+                  <ComboBoxItem Content="{loc:StudioText DownloadAllFirebirdEngines}" />
+                </ComboBox>
+                <TextBlock Text="{loc:StudioText EmbeddedDownloadHelp}" TextWrapping="Wrap" Classes="secondary" />
+                <TextBlock x:Name="EmbeddedDownloadStatus" IsVisible="False" TextWrapping="Wrap" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
       </TabItem>
-      <TabItem x:Name="EmbeddedEnginesSettingsTab" Header="{loc:StudioText EmbeddedEngines}">
-        <StackPanel Spacing="10" Margin="0,10">
-          <TextBlock Text="{loc:StudioText EmbeddedDownloadPolicy}" />
-          <ComboBox x:Name="EmbeddedDownloadBox" MinWidth="200" AutomationProperties.Name="{loc:StudioText EmbeddedDownloadPolicy}">
-            <ComboBoxItem Content="{loc:StudioText DownloadFirebirdOnDemand}" />
-            <ComboBoxItem Content="{loc:StudioText DownloadAllFirebirdEngines}" />
-          </ComboBox>
-          <TextBlock Text="{loc:StudioText EmbeddedDownloadHelp}" TextWrapping="Wrap" Classes="secondary" />
-          <TextBlock x:Name="EmbeddedDownloadStatus" IsVisible="False" TextWrapping="Wrap" />
-        </StackPanel>
+      <TabItem AutomationProperties.Name="{loc:StudioText Appearance}">
+        <TabItem.Header>
+          <StackPanel Classes="action-label">
+            <PathIcon Classes="action-icon" Data="{StaticResource ActionAppearanceIcon}" />
+            <TextBlock Text="{loc:StudioText Appearance}" />
+          </StackPanel>
+        </TabItem.Header>
+        <Border BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="1,0,0,0">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="22,6,16,20" Spacing="24">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{loc:StudioText ThemeColors}" Classes="section-title" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" x:Name="PaletteThemeBox" MinWidth="100"
+                          AutomationProperties.Name="{loc:StudioText ThemeToCustomize}">
+                  <ComboBoxItem Content="{loc:StudioText ThemeLight}" Tag="Light" />
+                  <ComboBoxItem Content="{loc:StudioText ThemeDark}" Tag="Dark" />
+                </ComboBox>
+              </Grid>
+              <Grid ColumnDefinitions="*,108,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="7">
+                <TextBlock Text="{loc:StudioText Accent}" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1" x:Name="AccentColorBox" PlaceholderText="#RRGGBB"
+                         AutomationProperties.Name="{loc:StudioText AccentHex}" />
+                <colors:ColorPicker Grid.Column="2" x:Name="AccentColorPicker" Classes="theme-color"
+                                    AutomationProperties.Name="{loc:StudioText ChooseAccent}" ToolTip.Tip="{loc:StudioText ChooseAccent}" />
+                <TextBlock Grid.Row="1" Text="{loc:StudioText SqlSelectionBackground}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <TextBox Grid.Row="1" Grid.Column="1" x:Name="SelectionBackgroundBox" PlaceholderText="#RRGGBB"
+                         AutomationProperties.Name="{loc:StudioText SqlSelectionBackgroundHex}" />
+                <colors:ColorPicker Grid.Row="1" Grid.Column="2" x:Name="SelectionBackgroundPicker" Classes="theme-color"
+                                    AutomationProperties.Name="{loc:StudioText ChooseSqlSelectionBackground}"
+                                    ToolTip.Tip="{loc:StudioText ChooseSqlSelectionBackground}" />
+                <TextBlock Grid.Row="2" Text="{loc:StudioText SqlSelectionText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <TextBox Grid.Row="2" Grid.Column="1" x:Name="SelectionForegroundBox" PlaceholderText="#RRGGBB"
+                         AutomationProperties.Name="{loc:StudioText SqlSelectionTextHex}" />
+                <colors:ColorPicker Grid.Row="2" Grid.Column="2" x:Name="SelectionForegroundPicker" Classes="theme-color"
+                                    AutomationProperties.Name="{loc:StudioText ChooseSqlSelectionText}"
+                                    ToolTip.Tip="{loc:StudioText ChooseSqlSelectionText}" />
+              </Grid>
+              <Border x:Name="PalettePreviewSurface" Padding="10" CornerRadius="4" BorderThickness="1"
+                      BorderBrush="{DynamicResource StudioDividerBrush}">
+                <StackPanel Spacing="8">
+                  <TextBlock x:Name="PalettePreviewTitle" Text="{loc:StudioText Preview}" Classes="panel-title" />
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <Border x:Name="AccentPreview" Padding="8,4" CornerRadius="3">
+                      <TextBlock x:Name="AccentPreviewText" Text="{loc:StudioText Execute}" />
+                    </Border>
+                    <Border Grid.Column="1" x:Name="SelectionPreview" Padding="6,4" BorderThickness="1" HorizontalAlignment="Left">
+                      <TextBlock x:Name="SelectionPreviewText" Text="SELECT ID FROM ORDERS"
+                                 FontFamily="{StaticResource StudioMonospaceFont}" />
+                    </Border>
+                  </Grid>
+                  <TextBlock x:Name="SelectionContrastText" />
+                </StackPanel>
+              </Border>
+              <Button x:Name="ResetThemeColorsButton" Classes="action" AutomationProperties.Name="{loc:StudioText RestoreThemeDefaults}">
+                <StackPanel Classes="action-label">
+                  <PathIcon Classes="action-icon" Data="{StaticResource ActionRestoreIcon}" />
+                  <TextBlock Text="{loc:StudioText RestoreThemeDefaults}" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
       </TabItem>
     </TabControl>
-    <TextBlock Grid.Row="1" x:Name="PaletteValidationText" Classes="error" IsVisible="False" TextWrapping="Wrap" />
+    <StackPanel Grid.Row="1" Spacing="4">
+      <TextBlock x:Name="PaletteValidationText" Classes="error" IsVisible="False" TextWrapping="Wrap" />
+      <TextBlock x:Name="FormatterLayoutError" Classes="error" IsVisible="False"
+                 Text="{loc:StudioText FormatterLayoutInvalid}" TextWrapping="Wrap" />
+    </StackPanel>
     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-      <Button x:Name="CancelSettingsButton" Content="{loc:StudioText Cancel}" Classes="action" IsCancel="True" />
+      <Button x:Name="CancelSettingsButton" Classes="action" IsCancel="True" AutomationProperties.Name="{loc:StudioText Cancel}">
+        <StackPanel Classes="action-label">
+          <PathIcon Classes="action-icon" Data="{StaticResource ActionCloseIcon}" />
+          <TextBlock Text="{loc:StudioText Cancel}" />
+        </StackPanel>
+      </Button>
       <Button x:Name="SaveSettingsButton" Classes="action accent" IsDefault="True" AutomationProperties.Name="{loc:StudioText SaveSettings}">
         <StackPanel Classes="action-label">
           <PathIcon Classes="action-icon" Data="{StaticResource ActionConfirmIcon}" />
