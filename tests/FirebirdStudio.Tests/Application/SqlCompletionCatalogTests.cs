@@ -21,6 +21,21 @@ public sealed class SqlCompletionCatalogTests
         Assert.Equal(expected, SqlCompletionCatalog.FindSlashCommand(sql, sql.Length));
     }
 
+    [Theory]
+    [InlineData("SELECT * FROM emp|esa", "EMPRESA", "SELECT * FROM EMPRESA")]
+    [InlineData("SELECT e.cod_|em, e.nome FROM EMPRESA e", "COD_EMP", "SELECT e.COD_EMP, e.nome FROM EMPRESA e")]
+    [InlineData("SELECT * FROM rdb$da|tbase;", "RDB$DATABASE", "SELECT * FROM RDB$DATABASE;")]
+    [InlineData("SELECT * FROM emp|", "EMPRESA", "SELECT * FROM EMPRESA")]
+    [InlineData("SELECT * FROM |empesa;", "EMPRESA", "SELECT * FROM EMPRESA;")]
+    public void ReplacesTheIdentifierOnBothSidesOfTheCaret(string markedSql, string replacement, string expected)
+    {
+        var caret = markedSql.IndexOf('|');
+        var sql = markedSql.Remove(caret, 1);
+        var (offset, length) = SqlCompletionCatalog.GetReplacementRange(sql, caret);
+
+        Assert.Equal(expected, sql.Remove(offset, length).Insert(offset, replacement));
+    }
+
     private static readonly IReadOnlyList<DatabaseMetadataObject> Schema =
     [
         new("Table", "CUSTOMER", null, string.Empty,

@@ -687,4 +687,30 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="SqlLibraryKeywordTaken" xml:space="preserve"><value>The shortcut /{0} is already in use. Choose another keyword.</value></data>
   <data name="SqlScriptResultSet" xml:space="preserve"><value>Result set</value></data>
   <data name="SqlScriptResultSetLabel" xml:space="preserve"><value>Statement {0} · line {1}</value></data>
+  <data name="TableFilterSearch" xml:space="preserve"><value>Search table text columns</value></data>
+  <data name="TableFilterScope" xml:space="preserve"><value>Rules apply to the full table before paging. Use ISO dates such as 2026-12-10.</value></data>
+  <data name="ResultFilterSearch" xml:space="preserve"><value>Search this result page</value></data>
+  <data name="ResultFilterScope" xml:space="preserve"><value>Rules apply to the rows on the current result page. Use a dot for decimal values and ISO dates such as 2026-12-10.</value></data>
+  <data name="ResultFilterMatches" xml:space="preserve"><value>{0:N0} of {1:N0} rows</value></data>
+  <data name="AdvancedGridFilter" xml:space="preserve"><value>Advanced filter…</value></data>
+  <data name="GridFilterApply" xml:space="preserve"><value>Apply</value></data>
+  <data name="GridFilterClear" xml:space="preserve"><value>Clear filter</value></data>
+  <data name="GridFilterActive" xml:space="preserve"><value>Filtered</value></data>
+  <data name="GridFilterRuleMatch" xml:space="preserve"><value>Rule matching</value></data>
+  <data name="GridFilterMatchAll" xml:space="preserve"><value>Match all rules (AND)</value></data>
+  <data name="GridFilterMatchAny" xml:space="preserve"><value>Match any rule (OR)</value></data>
+  <data name="GridFilterAddRule" xml:space="preserve"><value>Add rule</value></data>
+  <data name="GridFilterRemoveRules" xml:space="preserve"><value>Remove all rules</value></data>
+  <data name="GridFilterValue" xml:space="preserve"><value>Value</value></data>
+  <data name="GridFilterOperator" xml:space="preserve"><value>Operator</value></data>
+  <data name="GridFilterOpContains" xml:space="preserve"><value>Contains</value></data>
+  <data name="GridFilterOpStartsWith" xml:space="preserve"><value>Starts with</value></data>
+  <data name="GridFilterOpEqual" xml:space="preserve"><value>Equals</value></data>
+  <data name="GridFilterOpNotEqual" xml:space="preserve"><value>Does not equal</value></data>
+  <data name="GridFilterOpGreater" xml:space="preserve"><value>Greater than</value></data>
+  <data name="GridFilterOpGreaterOrEqual" xml:space="preserve"><value>Greater than or equal to</value></data>
+  <data name="GridFilterOpLess" xml:space="preserve"><value>Less than</value></data>
+  <data name="GridFilterOpLessOrEqual" xml:space="preserve"><value>Less than or equal to</value></data>
+  <data name="GridFilterOpIsNull" xml:space="preserve"><value>Is NULL</value></data>
+  <data name="GridFilterOpIsNotNull" xml:space="preserve"><value>Is not NULL</value></data>
 </root>

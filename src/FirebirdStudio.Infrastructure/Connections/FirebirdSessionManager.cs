@@ -290,9 +290,9 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
 
     public Task BrowseTablePageAsync(Guid profileId, string tableName, int offset, int pageSize,
         IReadOnlyList<object?>? cursorValues, bool previous,
-        Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken) =>
+        Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken, GridFilter? filter = null) =>
         UseAuxiliaryConnectionAsync(profileId, null,
-            (connection, token) => connection.BrowseTablePageAsync(tableName, offset, pageSize, cursorValues, previous, showPage, token),
+            (connection, token) => connection.BrowseTablePageAsync(tableName, offset, pageSize, cursorValues, previous, showPage, token, filter),
             cancellationToken, cancelOnDisconnect: true);
 
     private async Task<T> BrowseAsync<T>(Guid profileId, string offlineMessage,
