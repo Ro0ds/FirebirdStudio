@@ -660,4 +660,5 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="FormatterSemicolonRemove" xml:space="preserve"><value>Remove</value></data>
   <data name="FormatterWrap" xml:space="preserve"><value>Wrap long lines at column</value></data>
   <data name="FormatterPreview" xml:space="preserve"><value>Formatted query preview</value></data>
+  <data name="ExperimentalFeaturesTitle" xml:space="preserve"><value>Experimental features</value></data>
 </root>
