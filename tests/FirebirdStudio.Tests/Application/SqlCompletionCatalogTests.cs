@@ -5,6 +5,22 @@ namespace FirebirdStudio.Tests.Application;
 
 public sealed class SqlCompletionCatalogTests
 {
+    [Theory]
+    [InlineData("/", 0)]
+    [InlineData("SELECT (/user-tables", 8)]
+    [InlineData("SELECT 1;\n /weekly_sales", 11)]
+    [InlineData("SELECT amount/total", -1)]
+    [InlineData("SELECT amount / total", -1)]
+    [InlineData("-- /user-tables", -1)]
+    [InlineData("/* /user-tables", -1)]
+    [InlineData("SELECT ' /user-tables", -1)]
+    [InlineData("SELECT \" /user-tables", -1)]
+    [InlineData("SELECT q'[ /user-tables", -1)]
+    public void FindsSlashShortcutsOnlyAtSqlTokenBoundaries(string sql, int expected)
+    {
+        Assert.Equal(expected, SqlCompletionCatalog.FindSlashCommand(sql, sql.Length));
+    }
+
     private static readonly IReadOnlyList<DatabaseMetadataObject> Schema =
     [
         new("Table", "CUSTOMER", null, string.Empty,

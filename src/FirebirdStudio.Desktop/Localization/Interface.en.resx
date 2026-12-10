@@ -661,4 +661,28 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="FormatterWrap" xml:space="preserve"><value>Wrap long lines at column</value></data>
   <data name="FormatterPreview" xml:space="preserve"><value>Formatted query preview</value></data>
   <data name="ExperimentalFeaturesTitle" xml:space="preserve"><value>Experimental features</value></data>
+  <data name="SqlLibrary" xml:space="preserve"><value>SQL library</value></data>
+  <data name="SqlBookmarks" xml:space="preserve"><value>Query bookmarks</value></data>
+  <data name="SqlSnippets" xml:space="preserve"><value>SQL snippets</value></data>
+  <data name="SqlBookmarksBrowse" xml:space="preserve"><value>Browse bookmarks…</value></data>
+  <data name="SqlSnippetsBrowse" xml:space="preserve"><value>Browse snippets…</value></data>
+  <data name="SqlBookmarkSave" xml:space="preserve"><value>Save query as bookmark…</value></data>
+  <data name="SqlSnippetSave" xml:space="preserve"><value>Save SQL as snippet…</value></data>
+  <data name="SqlBookmarkOpen" xml:space="preserve"><value>Open in new editor</value></data>
+  <data name="SqlSnippetInsert" xml:space="preserve"><value>Insert snippet</value></data>
+  <data name="SqlBookmarkSaved" xml:space="preserve"><value>Query bookmark saved.</value></data>
+  <data name="SqlSnippetSaved" xml:space="preserve"><value>SQL snippet saved.</value></data>
+  <data name="SqlLibrarySearch" xml:space="preserve"><value>Search by name or SQL</value></data>
+  <data name="SqlLibraryBuiltIn" xml:space="preserve"><value>Built-in</value></data>
+  <data name="SqlLibrarySql" xml:space="preserve"><value>SQL text</value></data>
+  <data name="SqlLibraryName" xml:space="preserve"><value>Name</value></data>
+  <data name="SqlLibraryNoEntries" xml:space="preserve"><value>No matching entries</value></data>
+  <data name="SqlLibraryConfirmDelete" xml:space="preserve"><value>Delete the saved entry “{0}”?</value></data>
+  <data name="SqlSnippetCurrentTimestamp" xml:space="preserve"><value>Current database time</value></data>
+  <data name="SqlSnippetUserTables" xml:space="preserve"><value>List user tables</value></data>
+  <data name="SqlSnippetTableColumns" xml:space="preserve"><value>List columns of a table</value></data>
+  <data name="SqlLibraryKeyword" xml:space="preserve"><value>Shortcut keyword</value></data>
+  <data name="SqlLibraryKeywordHint" xml:space="preserve"><value>Type / followed by the keyword in the SQL editor. Leave this field blank to use the suggested keyword.</value></data>
+  <data name="SqlLibraryKeywordInvalid" xml:space="preserve"><value>Use 1–60 letters (A–Z), digits, hyphens, or underscores.</value></data>
+  <data name="SqlLibraryKeywordTaken" xml:space="preserve"><value>The shortcut /{0} is already in use. Choose another keyword.</value></data>
 </root>
