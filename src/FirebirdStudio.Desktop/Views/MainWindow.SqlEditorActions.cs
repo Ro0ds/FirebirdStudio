@@ -11,6 +11,7 @@ public sealed partial class MainWindow
 
     private void InitializeSqlEditorActions()
     {
+        InitializeSqlLibraryActions();
         this.FindControl<Button>("OpenSqlScriptButton")!.Click += async (_, _) => await OpenSqlScriptAsync();
         this.FindControl<MenuItem>("OpenSqlScriptMenuItem")!.Click += async (_, _) => await OpenSqlScriptAsync();
         this.FindControl<MenuItem>("ExecuteScriptBatchMenuItem")!.Click += async (_, _) => await QueueScriptBatchAsync();

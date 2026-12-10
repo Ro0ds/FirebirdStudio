@@ -199,6 +199,22 @@
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionStopIcon}" />
               </MenuItem.Icon>
             </MenuItem>
+            <Separator />
+            <MenuItem Header="{loc:StudioText SqlBookmarks}">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="M3 1H13V15L8 11L3 15Z" />
+              </MenuItem.Icon>
+              <MenuItem Header="{loc:StudioText SqlBookmarksBrowse}" x:Name="OpenSqlBookmarksMenuItem" />
+              <MenuItem Header="{loc:StudioText SqlBookmarkSave}" x:Name="SaveSqlBookmarkMenuItem" />
+            </MenuItem>
+            <MenuItem Header="{loc:StudioText SqlSnippets}">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource SqlEditorTabIcon}" />
+              </MenuItem.Icon>
+              <MenuItem Header="{loc:StudioText SqlSnippetsBrowse}" x:Name="OpenSqlSnippetsMenuItem" />
+              <MenuItem Header="{loc:StudioText SqlSnippetSave}" x:Name="SaveSqlSnippetMenuItem" />
+            </MenuItem>
+            <Separator />
             <MenuItem Header="{loc:StudioText SqlQueue}" x:Name="QueryQueueMenuItem" IsEnabled="False">
               <MenuItem.Icon>
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionQueueIcon}" />

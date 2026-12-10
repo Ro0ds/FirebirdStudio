@@ -2562,6 +2562,9 @@ public sealed partial class MainWindow : Window
 
     private async Task ShowSqlCompletionAsync()
     {
+        if (await TryShowSlashCompletionAsync(GetActiveSqlEditorTab().Editor))
+            return;
+
         if (SelectedConnection is not { } profile ||
             !_sessionManager.GetActiveSessions().Any(session => session.ProfileId == profile.Id))
         {
@@ -2784,6 +2787,7 @@ public sealed partial class MainWindow : Window
         tab.Tag = editor;
         tab.Classes.Add("sql-editor-tab");
         _sqlEditors.Add(new SqlEditorState(tab, editor));
+        editor.TextArea.TextEntered += OnSlashCompletionTextEntered;
         editor.Document.TextChanged += (_, _) =>
         {
             if (!_isRestoringEditors)

@@ -190,6 +190,24 @@ public static partial class SqlCompletionCatalog
         return text[start..end];
     }
 
+    public static int FindSlashCommand(string sql, int caretOffset)
+    {
+        var start = caretOffset;
+        while (start > 0 && IsSlashKeywordCharacter(sql[start - 1]))
+            start--;
+        var slash = start - 1;
+        if (slash < 0 || sql[slash] != '/' ||
+            (slash > 0 && !char.IsWhiteSpace(sql[slash - 1]) && sql[slash - 1] is not ('(' or ',' or ';')) ||
+            (slash + 1 < sql.Length && sql[slash + 1] is '/' or '*'))
+            return -1;
+
+        // An isolated slash token is code. In comments and quoted values it is part of the enclosing token.
+        return FirebirdSqlFormatter.Tokenize(sql[..start]).LastOrDefault().Text == "/" ? slash : -1;
+    }
+
+    public static bool IsSlashKeywordCharacter(char value) =>
+        char.IsAsciiLetterOrDigit(value) || value is '-' or '_';
+
     internal static string RemoveCommentsAndStrings(string sql)
     {
         static string Mask(Match match) => new(' ', match.Length);

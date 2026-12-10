@@ -663,4 +663,28 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="FormatterWrap" xml:space="preserve"><value>Quebrar linhas longas na coluna</value></data>
   <data name="FormatterPreview" xml:space="preserve"><value>Prévia da consulta formatada</value></data>
   <data name="ExperimentalFeaturesTitle" xml:space="preserve"><value>Recursos experimentais</value></data>
+  <data name="SqlLibrary" xml:space="preserve"><value>Biblioteca SQL</value></data>
+  <data name="SqlBookmarks" xml:space="preserve"><value>Consultas favoritas</value></data>
+  <data name="SqlSnippets" xml:space="preserve"><value>Trechos SQL</value></data>
+  <data name="SqlBookmarksBrowse" xml:space="preserve"><value>Abrir favoritos…</value></data>
+  <data name="SqlSnippetsBrowse" xml:space="preserve"><value>Abrir trechos…</value></data>
+  <data name="SqlBookmarkSave" xml:space="preserve"><value>Salvar consulta como favorito…</value></data>
+  <data name="SqlSnippetSave" xml:space="preserve"><value>Salvar SQL como trecho…</value></data>
+  <data name="SqlBookmarkOpen" xml:space="preserve"><value>Abrir em novo editor</value></data>
+  <data name="SqlSnippetInsert" xml:space="preserve"><value>Inserir trecho</value></data>
+  <data name="SqlBookmarkSaved" xml:space="preserve"><value>Consulta favorita salva.</value></data>
+  <data name="SqlSnippetSaved" xml:space="preserve"><value>Trecho SQL salvo.</value></data>
+  <data name="SqlLibrarySearch" xml:space="preserve"><value>Buscar por nome ou SQL</value></data>
+  <data name="SqlLibraryBuiltIn" xml:space="preserve"><value>Integrado</value></data>
+  <data name="SqlLibrarySql" xml:space="preserve"><value>Texto SQL</value></data>
+  <data name="SqlLibraryName" xml:space="preserve"><value>Nome</value></data>
+  <data name="SqlLibraryNoEntries" xml:space="preserve"><value>Nenhum item encontrado</value></data>
+  <data name="SqlLibraryConfirmDelete" xml:space="preserve"><value>Excluir o item salvo “{0}”?</value></data>
+  <data name="SqlSnippetCurrentTimestamp" xml:space="preserve"><value>Hora atual do banco</value></data>
+  <data name="SqlSnippetUserTables" xml:space="preserve"><value>Listar tabelas do usuário</value></data>
+  <data name="SqlSnippetTableColumns" xml:space="preserve"><value>Listar colunas de uma tabela</value></data>
+  <data name="SqlLibraryKeyword" xml:space="preserve"><value>Palavra-chave do atalho</value></data>
+  <data name="SqlLibraryKeywordHint" xml:space="preserve"><value>Digite / seguido da palavra-chave no editor SQL. Deixe o campo vazio para usar a sugestão.</value></data>
+  <data name="SqlLibraryKeywordInvalid" xml:space="preserve"><value>Use de 1 a 60 letras (A–Z), números, hífens ou sublinhados.</value></data>
+  <data name="SqlLibraryKeywordTaken" xml:space="preserve"><value>O atalho /{0} já está em uso. Escolha outra palavra-chave.</value></data>
 </root>
