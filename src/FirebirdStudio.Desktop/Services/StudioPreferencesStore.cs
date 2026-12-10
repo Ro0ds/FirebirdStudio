@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia.Input;
+using FirebirdStudio.Application.Sql;
 
 namespace FirebirdStudio.Desktop.Services;
 
@@ -18,6 +19,7 @@ internal sealed record StudioPreferences(
     public bool ShowConnectionDialogsOnDoubleClick { get; init; }
     public int SqlResultPageSize { get; init; } = 500;
     public bool EnableExperimentalFeatures { get; init; }
+    public SqlFormatterOptions SqlFormatter { get; init; } = new();
 
     [JsonIgnore]
     public Key ExecuteSqlKey => SqlExecutionShortcuts.Resolve(ExecuteSqlShortcut);
@@ -87,6 +89,7 @@ internal sealed class StudioPreferencesStore
                 MetadataCategoryOrder = order,
                 ConnectionDisplayMode = connectionDisplayMode,
                 ExecuteSqlShortcut = preferences.ExecuteSqlKey.ToString(),
+                SqlFormatter = preferences.SqlFormatter ?? new(),
                 SqlResultPageSize = Math.Clamp(preferences.SqlResultPageSize, 1, 500),
                 InterfaceLanguage = StudioText.ResolveLanguage(preferences.InterfaceLanguage)
             };

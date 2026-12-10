@@ -652,4 +652,14 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="ResultExportFileName" xml:space="preserve"><value>resultados</value></data>
   <data name="ResultExportFailed" xml:space="preserve"><value>Falha ao exportar resultados</value></data>
   <data name="ResultExportUnavailableBlobs" xml:space="preserve"><value>Execute um SELECT para exportar o conteúdo dos BLOBs deste resultado.</value></data>
+  <data name="FormatterCustomLayout" xml:space="preserve"><value>Usar layout de consulta personalizado</value></data>
+  <data name="FormatterLayoutHint" xml:space="preserve"><value>Mova um marcador para a próxima linha para recuar o conteúdo da cláusula. Mantenha cada cláusula com o marcador do layout padrão.</value></data>
+  <data name="FormatterLayoutInvalid" xml:space="preserve"><value>Informe uma cláusula e seu marcador correspondente. Use cada cláusula apenas uma vez.</value></data>
+  <data name="FormatterIndent" xml:space="preserve"><value>Espaços por nível de recuo</value></data>
+  <data name="FormatterSemicolon" xml:space="preserve"><value>Ponto e vírgula final em uma consulta</value></data>
+  <data name="FormatterSemicolonPreserve" xml:space="preserve"><value>Manter</value></data>
+  <data name="FormatterSemicolonAdd" xml:space="preserve"><value>Adicionar</value></data>
+  <data name="FormatterSemicolonRemove" xml:space="preserve"><value>Remover</value></data>
+  <data name="FormatterWrap" xml:space="preserve"><value>Quebrar linhas longas na coluna</value></data>
+  <data name="FormatterPreview" xml:space="preserve"><value>Prévia da consulta formatada</value></data>
 </root>

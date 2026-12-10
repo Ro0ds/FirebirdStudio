@@ -650,4 +650,14 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="ResultExportFileName" xml:space="preserve"><value>results</value></data>
   <data name="ResultExportFailed" xml:space="preserve"><value>Could not export results</value></data>
   <data name="ResultExportUnavailableBlobs" xml:space="preserve"><value>Run a SELECT for these values to export their BLOB contents.</value></data>
+  <data name="FormatterCustomLayout" xml:space="preserve"><value>Use custom query layout</value></data>
+  <data name="FormatterLayoutHint" xml:space="preserve"><value>Move a placeholder to the next line to indent that clause. Keep each clause and placeholder paired as shown in the default layout.</value></data>
+  <data name="FormatterLayoutInvalid" xml:space="preserve"><value>Enter a clause and its matching placeholder. Use each clause only once.</value></data>
+  <data name="FormatterIndent" xml:space="preserve"><value>Spaces per indent</value></data>
+  <data name="FormatterSemicolon" xml:space="preserve"><value>Final semicolon in a single query</value></data>
+  <data name="FormatterSemicolonPreserve" xml:space="preserve"><value>Preserve</value></data>
+  <data name="FormatterSemicolonAdd" xml:space="preserve"><value>Add</value></data>
+  <data name="FormatterSemicolonRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="FormatterWrap" xml:space="preserve"><value>Wrap long lines at column</value></data>
+  <data name="FormatterPreview" xml:space="preserve"><value>Formatted query preview</value></data>
 </root>
