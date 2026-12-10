@@ -661,4 +661,6 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="FormatterWrap" xml:space="preserve"><value>Wrap long lines at column</value></data>
   <data name="FormatterPreview" xml:space="preserve"><value>Formatted query preview</value></data>
   <data name="ExperimentalFeaturesTitle" xml:space="preserve"><value>Experimental features</value></data>
+  <data name="SqlScriptResultSet" xml:space="preserve"><value>Result set</value></data>
+  <data name="SqlScriptResultSetLabel" xml:space="preserve"><value>Statement {0} · line {1}</value></data>
 </root>

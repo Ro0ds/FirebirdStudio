@@ -663,4 +663,6 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="FormatterWrap" xml:space="preserve"><value>Quebrar linhas longas na coluna</value></data>
   <data name="FormatterPreview" xml:space="preserve"><value>Prévia da consulta formatada</value></data>
   <data name="ExperimentalFeaturesTitle" xml:space="preserve"><value>Recursos experimentais</value></data>
+  <data name="SqlScriptResultSet" xml:space="preserve"><value>Conjunto de resultados</value></data>
+  <data name="SqlScriptResultSetLabel" xml:space="preserve"><value>Comando {0} · linha {1}</value></data>
 </root>

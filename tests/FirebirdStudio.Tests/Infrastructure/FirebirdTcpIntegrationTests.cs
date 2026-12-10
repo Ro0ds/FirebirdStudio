@@ -596,6 +596,28 @@ public sealed class FirebirdTcpIntegrationTests
         Assert.Equal("1", Assert.Single(Assert.Single(result.Rows)));
         Assert.Equal(Enumerable.Range(0, 4).SelectMany(index => new[] { (index, false), (index, true) }), progress);
 
+        var resultSets = new List<(int Statement, SqlExecutionResult Result)>();
+        var mixed = await sessions.ExecuteScriptAsync(session, Parse("""
+            SELECT ID FROM STUDIO_SCRIPT_TEST;
+            SELECT ID AS EMPTY_ID FROM STUDIO_SCRIPT_TEST WHERE ID < 0;
+            SELECT N AS TOTAL FROM STUDIO_SCRIPT_PROC;
+            UPDATE STUDIO_SCRIPT_TEST SET ID = ID WHERE ID < 0;
+            """), (index, commandResult) =>
+        {
+            if (commandResult is { Columns.Count: > 0 })
+                resultSets.Add((index + 1, commandResult));
+            return Task.CompletedTask;
+        }, ct);
+        Assert.Equal(new[] { 1, 2, 3 }, resultSets.Select(item => item.Statement));
+        Assert.Equal("ID", Assert.Single(resultSets[0].Result.Columns));
+        Assert.Equal("1", Assert.Single(Assert.Single(resultSets[0].Result.Rows)));
+        Assert.Equal("EMPTY_ID", Assert.Single(resultSets[1].Result.Columns));
+        Assert.Empty(resultSets[1].Result.Rows);
+        Assert.Equal("TOTAL", Assert.Single(resultSets[2].Result.Columns));
+        Assert.Equal("1", Assert.Single(Assert.Single(resultSets[2].Result.Rows)));
+        Assert.Empty(mixed.Columns);
+        Assert.Equal(0, mixed.RowsAffected);
+
         var started = new List<int>();
         var failure = await Record.ExceptionAsync(() => sessions.ExecuteScriptAsync(session,
             Parse("""
