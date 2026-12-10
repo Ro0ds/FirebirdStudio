@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using FirebirdStudio.Desktop.Services;
+using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Infrastructure.Connections;
 using static FirebirdStudio.Desktop.Services.StudioText;
 
@@ -9,7 +10,7 @@ namespace FirebirdStudio.Desktop.Views;
 
 internal sealed record SettingsChanges(Key ExecuteShortcut, string InterfaceLanguage, ThemeColorOverrides? Light,
     ThemeColorOverrides? Dark, bool DownloadAllEmbeddedEngines, bool ShowConnectionDialogsOnDoubleClick,
-    int SqlResultPageSize, bool EnableExperimentalFeatures);
+    int SqlResultPageSize, bool EnableExperimentalFeatures, SqlFormatterOptions SqlFormatter);
 
 internal sealed partial class SettingsWindow : Window
 {
@@ -48,6 +49,7 @@ internal sealed partial class SettingsWindow : Window
         ConnectColorField(SelectionBackgroundBox, SelectionBackgroundPicker);
         ConnectColorField(SelectionForegroundBox, SelectionForegroundPicker);
 
+        InitializeFormatter(preferences.SqlFormatter);
         ShowThemeDraft(_editedTheme == "Dark" ? _darkDraft : _lightDraft);
     }
 
@@ -121,7 +123,7 @@ internal sealed partial class SettingsWindow : Window
 
         PaletteValidationText.Text = error;
         PaletteValidationText.IsVisible = error is not null;
-        SaveSettingsButton.IsEnabled = error is null && _engineDownload is null;
+        UpdateSaveAvailability();
     }
 
     private (StudioPalette Palette, string? Error) Evaluate(string theme, ThemeColorOverrides draft)
@@ -153,7 +155,7 @@ internal sealed partial class SettingsWindow : Window
         StoreThemeDraft();
         var light = Evaluate("Light", _lightDraft);
         var dark = Evaluate("Dark", _darkDraft);
-        if (_engineDownload is not null || light.Error is not null || dark.Error is not null || ExecuteSqlShortcutBox.SelectedItem is not Key shortcut ||
+        if (!IsFormatterLayoutValid || _engineDownload is not null || light.Error is not null || dark.Error is not null || ExecuteSqlShortcutBox.SelectedItem is not Key shortcut ||
             InterfaceLanguageBox.SelectedItem is not ComboBoxItem { Tag: string language })
             return;
 
@@ -163,7 +165,7 @@ internal sealed partial class SettingsWindow : Window
 
         Close(new SettingsChanges(shortcut, language, _appearance.CreateOverrides("Light", light.Palette),
             _appearance.CreateOverrides("Dark", dark.Palette), downloadAll, ShowConnectionDialogsBox.IsChecked == true,
-            (int)(SqlResultPageSizeBox.Value ?? 500), ExperimentalFeaturesBox.IsChecked == true));
+            (int)(SqlResultPageSizeBox.Value ?? 500), ExperimentalFeaturesBox.IsChecked == true, ReadFormatterOptions()));
     }
 
     private async Task<bool> DownloadEnginesAsync()

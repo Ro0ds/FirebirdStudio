@@ -1911,7 +1911,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var formatted = FirebirdSqlFormatter.Format(source);
+        var formatted = FirebirdSqlFormatter.Format(source, _preferences.SqlFormatter);
         if (string.Equals(source, formatted, StringComparison.Ordinal))
         {
             _statusText.Text = T("SqlAlreadyFormatted");
@@ -2368,6 +2368,7 @@ public sealed partial class MainWindow : Window
             DownloadAllEmbeddedEngines = changes.DownloadAllEmbeddedEngines,
             ShowConnectionDialogsOnDoubleClick = changes.ShowConnectionDialogsOnDoubleClick,
             SqlResultPageSize = changes.SqlResultPageSize,
+            SqlFormatter = changes.SqlFormatter,
             EnableExperimentalFeatures = changes.EnableExperimentalFeatures,
             LightThemeColors = changes.Light,
             DarkThemeColors = changes.Dark

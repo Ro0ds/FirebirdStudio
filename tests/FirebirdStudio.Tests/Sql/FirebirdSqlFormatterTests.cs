@@ -17,6 +17,115 @@ public sealed class FirebirdSqlFormatterTests
         Assert.Contains("\nORDER BY c.name;", formatted);
     }
 
+    [Fact]
+    public void AppliesCustomClauseLayoutWithTheConfiguredIndent()
+    {
+        var options = new SqlFormatterOptions
+        {
+            UseCustomLayout = true,
+            Layout = "SELECT\n  {columns}\nFROM\n  {tables}\nWHERE {conditions}\nORDER BY\n  {ordering}",
+            IndentSpaces = 2,
+            FinalSemicolon = SqlFinalSemicolon.Add
+        };
+        const string query = "select c.id, c.name from customer c where c.status is distinct from 1 order by c.name";
+        const string expected = "SELECT\n  c.id,\n  c.name\nFROM\n  customer c\nWHERE c.status IS DISTINCT FROM 1\nORDER BY\n  c.name;\n";
+
+        Assert.Equal(expected, FirebirdSqlFormatter.Format(query, options).ReplaceLineEndings("\n"));
+        Assert.Equal(expected, FirebirdSqlFormatter.Format(expected, options).ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void AppliesTheCustomLayoutAtEveryQueryLevelAndRestoresTheOuterClause()
+    {
+        var options = new SqlFormatterOptions
+        {
+            UseCustomLayout = true,
+            Layout = "SELECT\n{columns}\nFROM\n{tables}\nWHERE\n{conditions}",
+            IndentSpaces = 2
+        };
+        const string query = """
+            select (select (select max(i.total) from invoice i where i.order_id = o.id)
+                from orders o where o.customer_id = c.id), c.id
+            from customer c where exists (select 1 from orders o where o.customer_id = c.id)
+                and c.active = 1;
+            """;
+        const string expected = """
+            SELECT
+              (
+                SELECT
+                  (
+                    SELECT
+                      max(i.total)
+                    FROM
+                      invoice i
+                    WHERE
+                      i.order_id = o.id
+                  )
+                FROM
+                  orders o
+                WHERE
+                  o.customer_id = c.id
+              ),
+              c.id
+            FROM
+              customer c
+            WHERE
+              EXISTS (
+                SELECT
+                  1
+                FROM
+                  orders o
+                WHERE
+                  o.customer_id = c.id
+              )
+              AND c.active = 1;
+            """;
+
+        var formatted = FirebirdSqlFormatter.Format(query, options);
+        Assert.Equal(expected.ReplaceLineEndings("\n") + "\n", formatted.ReplaceLineEndings("\n"));
+        Assert.Equal(formatted, FirebirdSqlFormatter.Format(formatted, options));
+    }
+
+    [Theory]
+    [InlineData("SELECT {columns} FROM {tables}")]
+    [InlineData("SELECT {columns}\nSELECT {columns}")]
+    [InlineData("SELECT {tables}")]
+    [InlineData("SELECT {columns}\nDROP TABLE example")]
+    public void RejectsInvalidLayouts(string layout)
+    {
+        Assert.False(SqlFormatterOptions.IsValidLayout(layout));
+        const string query = "select id from customer";
+        Assert.Equal(FirebirdSqlFormatter.Format(query),
+            FirebirdSqlFormatter.Format(query, new() { UseCustomLayout = true, Layout = layout }));
+    }
+
+    [Fact]
+    public void WrapsAtTokenBoundariesAndPreservesFirebirdLiterals()
+    {
+        const string sql = "select 'a long value with spaces and ''quotes''', q'[isn't; this still text?]', x'ABCD' from customer where status = 1 and name = 'Henry';";
+        var formatted = FirebirdSqlFormatter.Format(sql, new() { WrapColumn = 40, FinalSemicolon = SqlFinalSemicolon.Remove })
+            .ReplaceLineEndings("\n");
+
+        Assert.Contains("SELECT\n    'a long value with spaces and ''quotes'''", formatted);
+        Assert.Contains("q'[isn't; this still text?]'", formatted);
+        Assert.Contains("x'ABCD'", formatted);
+        Assert.EndsWith("name = 'Henry'\n", formatted);
+        Assert.Single(FirebirdSqlScriptParser.Parse(formatted));
+    }
+
+    [Fact]
+    public void PreservesScriptSeparatorsAndAddsFinalSemicolonBeforeTrailingComment()
+    {
+        var remove = new SqlFormatterOptions { FinalSemicolon = SqlFinalSemicolon.Remove };
+        const string script = "select 1 from rdb$database; select 2 from rdb$database;";
+        Assert.Equal(FirebirdSqlFormatter.Format(script), FirebirdSqlFormatter.Format(script, remove));
+
+        var add = remove with { FinalSemicolon = SqlFinalSemicolon.Add };
+        const string query = "select 1 from rdb$database -- final comment";
+        Assert.EndsWith("rdb$database;\n-- final comment\n",
+            FirebirdSqlFormatter.Format(query, add).ReplaceLineEndings("\n"));
+    }
+
     [Theory]
     [InlineData("select e.* from empresa e", "SELECT e.*\nFROM empresa e")]
     [InlineData("select e.name from empresa e", "SELECT e.name\nFROM empresa e")]

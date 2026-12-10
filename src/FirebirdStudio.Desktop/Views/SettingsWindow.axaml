@@ -3,10 +3,11 @@
         xmlns:loc="using:FirebirdStudio.Desktop.Services"
         xmlns:colors="clr-namespace:Avalonia.Controls;assembly=Avalonia.Controls.ColorPicker"
         x:Class="FirebirdStudio.Desktop.Views.SettingsWindow"
-        Width="540"
-        SizeToContent="Height"
+        Width="760"
+        Height="720"
+        MinWidth="540"
+        MinHeight="420"
         WindowStartupLocation="CenterOwner"
-        CanResize="False"
         Title="{loc:StudioText Settings}">
   <Window.Styles>
     <Style Selector="colors|ColorPicker.theme-color">
@@ -18,6 +19,11 @@
   </Window.Styles>
   <Grid Margin="18" RowDefinitions="*,Auto,Auto" RowSpacing="12">
     <TabControl x:Name="SettingsTabs">
+      <TabControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </TabControl.ItemsPanel>
       <TabItem Header="{loc:StudioText KeyboardShortcuts}">
         <StackPanel Spacing="12" Margin="0,10">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -46,8 +52,39 @@
           <TextBlock Text="{loc:StudioText ExperimentalFeaturesHint}" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
       </TabItem>
+      <TabItem Header="{loc:StudioText SqlFormatting}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8" Margin="0,10,4,0">
+            <CheckBox x:Name="CustomLayoutBox" Content="{loc:StudioText FormatterCustomLayout}" />
+            <TextBlock Text="{loc:StudioText FormatterLayoutHint}" TextWrapping="Wrap" />
+            <TextBox x:Name="FormatterLayoutBox" AcceptsReturn="True" MaxLength="2048" Height="135" FontFamily="monospace"
+                     AutomationProperties.Name="{loc:StudioText FormatterCustomLayout}" />
+            <TextBlock x:Name="FormatterLayoutError" Classes="error" IsVisible="False"
+                       Text="{loc:StudioText FormatterLayoutInvalid}" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+              <TextBlock Text="{loc:StudioText FormatterIndent}" VerticalAlignment="Center" />
+              <NumericUpDown Grid.Column="1" x:Name="FormatterIndentBox" Minimum="1" Maximum="16" FormatString="0"
+                             AutomationProperties.Name="{loc:StudioText FormatterIndent}" />
+              <TextBlock Grid.Row="1" Text="{loc:StudioText FormatterSemicolon}" VerticalAlignment="Center" />
+              <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FormatterSemicolonBox"
+                        AutomationProperties.Name="{loc:StudioText FormatterSemicolon}">
+                <ComboBoxItem Content="{loc:StudioText FormatterSemicolonPreserve}" />
+                <ComboBoxItem Content="{loc:StudioText FormatterSemicolonAdd}" />
+                <ComboBoxItem Content="{loc:StudioText FormatterSemicolonRemove}" />
+              </ComboBox>
+              <CheckBox Grid.Row="2" x:Name="FormatterWrapBox" Content="{loc:StudioText FormatterWrap}" />
+              <NumericUpDown Grid.Row="2" Grid.Column="1" x:Name="FormatterWrapColumnBox" Minimum="40" Maximum="240"
+                             FormatString="0" AutomationProperties.Name="{loc:StudioText FormatterWrap}" />
+            </Grid>
+            <TextBlock Text="{loc:StudioText FormatterPreview}" Classes="section-title" />
+            <TextBox x:Name="FormatterPreviewBox" AcceptsReturn="True" IsReadOnly="True" Height="150" FontFamily="monospace"
+                     AutomationProperties.Name="{loc:StudioText FormatterPreview}" />
+            <Button x:Name="ResetFormatterButton" Content="{loc:StudioText RestoreDefault}" Classes="action" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
       <TabItem Header="{loc:StudioText Appearance}" x:Name="AppearanceSettingsTab">
-        <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="12" Margin="0,10,4,0">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="{loc:StudioText ThemeColors}" Classes="section-title" VerticalAlignment="Center" />

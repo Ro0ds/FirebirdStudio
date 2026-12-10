@@ -44,7 +44,7 @@ public sealed class FirebirdDdlPreviewTests
         var preview = FirebirdDdlPreview.FormatSource("View source", source).ReplaceLineEndings("\n");
 
         Assert.Equal(
-            "SELECT c.id AS \"Order Id\",\n    (SELECT max(o.total) FROM orders o WHERE o.customer_id = c.id) AS total\nFROM customers c\n",
+            "SELECT c.id AS \"Order Id\",\n    (\n        SELECT max(o.total)\n        FROM orders o\n        WHERE o.customer_id = c.id\n    ) AS total\nFROM customers c\n",
             preview);
     }
 
