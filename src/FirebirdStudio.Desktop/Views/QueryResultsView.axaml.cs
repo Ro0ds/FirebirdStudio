@@ -12,6 +12,11 @@ using static FirebirdStudio.Desktop.Services.StudioText;
 
 namespace FirebirdStudio.Desktop.Views;
 
+internal sealed record ScriptQueryResult(int StatementNumber, int Line, SqlExecutionResult Result)
+{
+    public override string ToString() => T("SqlScriptResultSetLabel", StatementNumber, Line);
+}
+
 public sealed partial class QueryResultsView : UserControl
 {
     private enum Status { Ready, Running, Completed, Cancelled, Failed }
@@ -77,6 +82,11 @@ public sealed partial class QueryResultsView : UserControl
             if (_executionPlan is { } plan && TopLevel.GetTopLevel(this) is Window owner)
                 await new ExecutionPlanWindow(plan, text => CopyExecutionPlanRequested?.Invoke(text)).ShowDialog(owner);
         };
+        ScriptResultBox.SelectionChanged += (_, _) =>
+        {
+            if (ScriptResultBox.SelectedItem is ScriptQueryResult result)
+                ShowResult(result.Result);
+        };
         QueryResultsGrid.SelectionChanged += (_, _) => UpdateCopyAvailability();
         QueryResultsGrid.ContainerPrepared += OnResultRowPrepared;
         QueryResultsGrid.KeyDown += OnGridKeyDown;
@@ -138,6 +148,19 @@ public sealed partial class QueryResultsView : UserControl
     {
         ResultsSummary.Text = totalRows is { } total ? T("SqlResultFinalRowRange", first, last, total) :
             T(canAdvance ? "SqlResultRowRange" : "SqlResultCachedRowRange", first, last);
+    }
+
+    internal void ShowScriptResults(IReadOnlyList<ScriptQueryResult> results)
+    {
+        if (results.Count == 1)
+        {
+            ShowResult(results[0].Result);
+            return;
+        }
+
+        ScriptResultBox.ItemsSource = results;
+        ScriptResultSelector.IsVisible = true;
+        ScriptResultBox.SelectedIndex = 0;
     }
 
     internal void ShowResult(SqlExecutionResult result, long first = 0)
@@ -207,7 +230,11 @@ public sealed partial class QueryResultsView : UserControl
     private void ShowStatus(Status status, string summary, TimeSpan? elapsed = null, bool isPartial = false)
     {
         if (status != Status.Completed)
+        {
             _executionPlan = null;
+            ScriptResultSelector.IsVisible = false;
+            ScriptResultBox.ItemsSource = null;
+        }
         ExecutionPlanButton.IsVisible = _executionPlan is not null;
         var showGrid = status == Status.Completed && _currentResult is not null;
         ExportResultsButton.IsVisible = showGrid;

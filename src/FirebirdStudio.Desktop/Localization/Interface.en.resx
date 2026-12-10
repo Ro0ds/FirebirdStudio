@@ -685,4 +685,6 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="SqlLibraryKeywordHint" xml:space="preserve"><value>Type / followed by the keyword in the SQL editor. Leave this field blank to use the suggested keyword.</value></data>
   <data name="SqlLibraryKeywordInvalid" xml:space="preserve"><value>Use 1–60 letters (A–Z), digits, hyphens, or underscores.</value></data>
   <data name="SqlLibraryKeywordTaken" xml:space="preserve"><value>The shortcut /{0} is already in use. Choose another keyword.</value></data>
+  <data name="SqlScriptResultSet" xml:space="preserve"><value>Result set</value></data>
+  <data name="SqlScriptResultSetLabel" xml:space="preserve"><value>Statement {0} · line {1}</value></data>
 </root>

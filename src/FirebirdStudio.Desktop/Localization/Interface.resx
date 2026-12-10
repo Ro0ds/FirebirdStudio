@@ -687,4 +687,6 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="SqlLibraryKeywordHint" xml:space="preserve"><value>Digite / seguido da palavra-chave no editor SQL. Deixe o campo vazio para usar a sugestão.</value></data>
   <data name="SqlLibraryKeywordInvalid" xml:space="preserve"><value>Use de 1 a 60 letras (A–Z), números, hífens ou sublinhados.</value></data>
   <data name="SqlLibraryKeywordTaken" xml:space="preserve"><value>O atalho /{0} já está em uso. Escolha outra palavra-chave.</value></data>
+  <data name="SqlScriptResultSet" xml:space="preserve"><value>Conjunto de resultados</value></data>
+  <data name="SqlScriptResultSetLabel" xml:space="preserve"><value>Comando {0} · linha {1}</value></data>
 </root>

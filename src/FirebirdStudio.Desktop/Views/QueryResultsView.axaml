@@ -2,8 +2,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="using:FirebirdStudio.Desktop.Services"
              x:Class="FirebirdStudio.Desktop.Views.QueryResultsView">
-  <Grid RowDefinitions="Auto,*" MinHeight="0">
-    <Border Padding="8,3" BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1"
+  <Grid RowDefinitions="Auto,Auto,*" MinHeight="0">
+    <Border x:Name="ScriptResultSelector" Padding="8,4" IsVisible="False"
+            BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1"
+            Background="{DynamicResource StudioSurfaceBrush}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock VerticalAlignment="Center" Text="{loc:StudioText SqlScriptResultSet}" />
+        <ComboBox x:Name="ScriptResultBox" AutomationProperties.Name="{loc:StudioText SqlScriptResultSet}" />
+      </StackPanel>
+    </Border>
+    <Border Grid.Row="1" Padding="8,3" BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1"
             Background="{DynamicResource StudioSurfaceBrush}">
       <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="6">
         <TextBlock x:Name="ResultsSummary" Classes="panel-title" VerticalAlignment="Center"
@@ -46,7 +54,7 @@
                 Content="{loc:StudioText ResultExportPage}" />
       </Grid>
     </Border>
-    <Grid Grid.Row="1" x:Name="ResultsGridHost" Background="{DynamicResource StudioSurfaceBrush}">
+    <Grid Grid.Row="2" x:Name="ResultsGridHost" Background="{DynamicResource StudioSurfaceBrush}">
       <TableView x:Name="QueryResultsGrid" x:CompileBindings="False" SelectionMode="Single" CanUserResizeColumns="True"
                  AutomationProperties.Name="{loc:StudioText QueryResults}" IsVisible="False">
         <TableView.Styles>

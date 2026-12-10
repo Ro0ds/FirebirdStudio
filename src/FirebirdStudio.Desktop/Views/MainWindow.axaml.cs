@@ -2079,6 +2079,7 @@ public sealed partial class MainWindow : Window
             // A provider may block before returning an incomplete task, including
             // while starting a transaction or waiting for the statement result.
             SqlExecutionResult result;
+            var scriptResults = script is null ? null : new List<ScriptQueryResult>();
             if (script is not null)
             {
                 result = await Task.Run(() => _sessionManager.ExecuteScriptAsync(request.Session, script,
@@ -2097,6 +2098,8 @@ public sealed partial class MainWindow : Window
                             }
 
                             scriptCompleted = index + 1;
+                            if (commandResult.Columns.Count > 0)
+                                scriptResults!.Add(new ScriptQueryResult(index + 1, command.Line, commandResult));
                             if (SqlCompletionCatalog.MayChangeSchema(command.Sql))
                             {
                                 _completionMetadataCache.Remove(profileId);
@@ -2144,6 +2147,8 @@ public sealed partial class MainWindow : Window
                 outcome += $" · {T("SqlTransactionPending")}";
             if (editor.Pages is { } resultPages)
                 await ShowSqlResultPageAsync(editor, resultPages, result);
+            else if (scriptResults is { Count: > 0 })
+                output.Results.ShowScriptResults(scriptResults);
             else
                 output.Results.ShowResult(result);
             output.Messages.CurrentStatus.Text = outcome;
