@@ -11,6 +11,7 @@ public sealed partial class MainWindow
 
     private void InitializeSqlEditorActions()
     {
+        InitializeSqlLibraryActions();
         this.FindControl<Button>("OpenSqlScriptButton")!.Click += async (_, _) => await OpenSqlScriptAsync();
         this.FindControl<MenuItem>("OpenSqlScriptMenuItem")!.Click += async (_, _) => await OpenSqlScriptAsync();
         this.FindControl<MenuItem>("ExecuteScriptBatchMenuItem")!.Click += async (_, _) => await QueueScriptBatchAsync();
@@ -85,6 +86,7 @@ public sealed partial class MainWindow
             () => _sessionManager.OpenEditorTransactionAsync(session, cancellationToken), cancellationToken);
         editor.Transaction = transaction;
         editor.TransactionSession = session;
+        editor.TransactionMayHaveWrites = false;
         return transaction;
     }
 
@@ -105,6 +107,9 @@ public sealed partial class MainWindow
             await Task.Run(() => transaction.FinishAsync(commit));
             editor.Transaction = null;
             editor.TransactionSession = null;
+            var results = GetSqlOutput(editor).Results;
+            results.SetRecordTransactionOpen(false, invalidateRows: !commit && editor.TransactionMayHaveWrites);
+            editor.TransactionMayHaveWrites = false;
             var status = T(commit ? "SqlTransactionCommitted" : "SqlTransactionRolledBack");
             GetSqlOutput(editor).Messages.CurrentStatus.Text = status;
             ReportInformation(T("ManualTransaction"), status, editor);

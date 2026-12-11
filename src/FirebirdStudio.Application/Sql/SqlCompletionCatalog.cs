@@ -134,6 +134,56 @@ public static partial class SqlCompletionCatalog
             .ToArray();
     }
 
+    public static string? GetRecordSelectTable(string sql)
+    {
+        var tokens = FirebirdSqlFormatter.Tokenize(sql).Where(token => !token.IsComment).ToArray();
+        if (!IsWord(0, "SELECT"))
+            return null;
+
+        int depth = 0, from = -1;
+        for (var i = 1; i < tokens.Length; i++)
+        {
+            var token = tokens[i];
+            if (token.Text == "(")
+                depth++;
+            else if (token.Text == ")")
+                depth--;
+            else if (depth == 0 && token.IsWord)
+            {
+                if (token.Text.ToUpperInvariant() is "UNION" or "INTERSECT" or "EXCEPT" or "GROUP" or "HAVING" or
+                    "DISTINCT" or "INTO" or "LOCK" or "JOIN")
+                    return null;
+                if (token.Text.Equals("FROM", StringComparison.OrdinalIgnoreCase) && from == -1)
+                    from = i;
+            }
+        }
+
+        if (from < 0 || !IsIdentifier(from + 1))
+            return null;
+        var end = from + 2;
+        if (IsWord(end, "AS"))
+        {
+            if (!IsIdentifier(++end))
+                return null;
+            end++;
+        }
+        else if (IsIdentifier(end) && !IsTail(end))
+            end++;
+
+        if (end < tokens.Length && !IsTail(end) && tokens[end].Text != ";")
+            return null;
+
+        var relation = tokens[from + 1];
+        return relation.IsWord ? relation.Text.ToUpperInvariant() : Unquote(relation.Text);
+
+        bool IsIdentifier(int index) => index < tokens.Length &&
+            (tokens[index].IsWord || tokens[index].Text.StartsWith('"'));
+        bool IsWord(int index, string word) => index < tokens.Length && tokens[index].IsWord &&
+            tokens[index].Text.Equals(word, StringComparison.OrdinalIgnoreCase);
+        bool IsTail(int index) => index < tokens.Length && tokens[index].IsWord &&
+            tokens[index].Text.ToUpperInvariant() is "WHERE" or "ORDER" or "ROWS" or "OFFSET" or "FETCH" or "PLAN";
+    }
+
     public static bool NeedsDomainSuggestions(string documentText, int caretOffset)
     {
         caretOffset = Math.Clamp(caretOffset, 0, documentText.Length);
@@ -147,6 +197,17 @@ public static partial class SqlCompletionCatalog
         caretOffset = Math.Clamp(caretOffset, 0, documentText.Length);
         return Regex.Match(documentText[..caretOffset], @"[\w$]*$", RegexOptions.CultureInvariant).Value;
     }
+
+    public static (int Offset, int Length) GetReplacementRange(string documentText, int caretOffset)
+    {
+        caretOffset = Math.Clamp(caretOffset, 0, documentText.Length);
+        var prefix = GetPrefix(documentText, caretOffset);
+        var suffix = CompletionSuffix().Match(documentText, caretOffset);
+        return (caretOffset - prefix.Length, prefix.Length + suffix.Length);
+    }
+
+    [GeneratedRegex(@"\G[\w$]*", RegexOptions.CultureInvariant)]
+    private static partial Regex CompletionSuffix();
 
     private static bool IsTypeContext(string cleanTextBeforeCaret)
     {
@@ -189,6 +250,24 @@ public static partial class SqlCompletionCatalog
         if (end < 0) end = text.Length;
         return text[start..end];
     }
+
+    public static int FindSlashCommand(string sql, int caretOffset)
+    {
+        var start = caretOffset;
+        while (start > 0 && IsSlashKeywordCharacter(sql[start - 1]))
+            start--;
+        var slash = start - 1;
+        if (slash < 0 || sql[slash] != '/' ||
+            (slash > 0 && !char.IsWhiteSpace(sql[slash - 1]) && sql[slash - 1] is not ('(' or ',' or ';')) ||
+            (slash + 1 < sql.Length && sql[slash + 1] is '/' or '*'))
+            return -1;
+
+        // An isolated slash token is code. In comments and quoted values it is part of the enclosing token.
+        return FirebirdSqlFormatter.Tokenize(sql[..start]).LastOrDefault().Text == "/" ? slash : -1;
+    }
+
+    public static bool IsSlashKeywordCharacter(char value) =>
+        char.IsAsciiLetterOrDigit(value) || value is '-' or '_';
 
     internal static string RemoveCommentsAndStrings(string sql)
     {

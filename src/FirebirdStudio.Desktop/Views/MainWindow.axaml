@@ -116,31 +116,55 @@
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionAddIcon}" />
               </MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="{loc:StudioText CreateDatabaseMenu}" x:Name="CreateDatabaseMenuItem" IsEnabled="False" />
+            <MenuItem Header="{loc:StudioText CreateDatabaseMenu}" x:Name="CreateDatabaseMenuItem" IsEnabled="False">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionCreateDatabaseIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
             <Separator />
             <MenuItem Header="{loc:StudioText SettingsMenu}" x:Name="SettingsMenuItem">
               <MenuItem.Icon>
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionSettingsIcon}" />
               </MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="{loc:StudioText Exit}" x:Name="ExitMenuItem" />
+            <MenuItem Header="{loc:StudioText Exit}" x:Name="ExitMenuItem">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionExitIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
           </MenuItem>
           <MenuItem Header="{loc:StudioText ConnectionMenu}">
-            <MenuItem Header="{loc:StudioText EditConnectionDialog}" x:Name="EditConnectionMenuItem" IsEnabled="False" />
-            <MenuItem Header="{loc:StudioText RemoveConnection}" x:Name="RemoveConnectionMenuItem" IsEnabled="False" />
+            <MenuItem Header="{loc:StudioText EditConnectionDialog}" x:Name="EditConnectionMenuItem" IsEnabled="False">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionEditIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="{loc:StudioText RemoveConnection}" x:Name="RemoveConnectionMenuItem" IsEnabled="False">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionClearIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
             <Separator />
             <MenuItem Header="{loc:StudioText Connect}" x:Name="ConnectMenuItem" IsEnabled="False">
               <MenuItem.Icon>
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionConnectIcon}" />
               </MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="{loc:StudioText Disconnect}" x:Name="DisconnectMenuItem" IsEnabled="False" />
+            <MenuItem Header="{loc:StudioText Disconnect}" x:Name="DisconnectMenuItem" IsEnabled="False">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionDisconnectIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="{loc:StudioText RefreshObjects}" x:Name="RefreshMetadataMenuItem" IsEnabled="False">
               <MenuItem.Icon>
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionRefreshIcon}" />
               </MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="{loc:StudioText CompareSchemas}" x:Name="CompareSchemasMenuItem" />
+            <MenuItem Header="{loc:StudioText CompareSchemas}" x:Name="CompareSchemasMenuItem">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionCompareIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
           </MenuItem>
           <MenuItem Header="{loc:StudioText QueryMenu}">
             <MenuItem Header="{loc:StudioText Execute}" x:Name="ExecuteMenuItem" IsEnabled="False">
@@ -149,10 +173,22 @@
               </MenuItem.Icon>
             </MenuItem>
             <MenuItem Header="{loc:StudioText ExecuteSqlScript}" x:Name="ExecuteSqlScriptMenuItem"
-                      IsEnabled="{Binding #ExecuteMenuItem.IsEnabled}" ToolTip.Tip="{loc:StudioText ExecuteSqlScriptHint}" />
+                      IsEnabled="{Binding #ExecuteMenuItem.IsEnabled}" ToolTip.Tip="{loc:StudioText ExecuteSqlScriptHint}">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource SqlScriptTabIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="{loc:StudioText ExecuteScriptBatch}" x:Name="ExecuteScriptBatchMenuItem"
-                      IsEnabled="{Binding #ExecuteMenuItem.IsEnabled}" />
-            <MenuItem Header="{loc:StudioText AutocompleteShortcut}" x:Name="SqlAutocompleteMenuItem" IsEnabled="False" />
+                      IsEnabled="{Binding #ExecuteMenuItem.IsEnabled}">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionBatchIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="{loc:StudioText AutocompleteShortcut}" x:Name="SqlAutocompleteMenuItem" IsEnabled="False">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionAutocompleteIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="{loc:StudioText FormatSql}" x:Name="FormatSqlMenuItem" InputGesture="Ctrl+Shift+F">
               <MenuItem.Icon>
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionFormatIcon}" />
@@ -163,41 +199,106 @@
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionStopIcon}" />
               </MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="{loc:StudioText SqlQueue}" x:Name="QueryQueueMenuItem" IsEnabled="False" />
+            <Separator />
+            <MenuItem Header="{loc:StudioText SqlBookmarks}">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="M3 1H13V15L8 11L3 15Z" />
+              </MenuItem.Icon>
+              <MenuItem Header="{loc:StudioText SqlBookmarksBrowse}" x:Name="OpenSqlBookmarksMenuItem" />
+              <MenuItem Header="{loc:StudioText SqlBookmarkSave}" x:Name="SaveSqlBookmarkMenuItem" />
+            </MenuItem>
+            <MenuItem Header="{loc:StudioText SqlSnippets}">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource SqlEditorTabIcon}" />
+              </MenuItem.Icon>
+              <MenuItem Header="{loc:StudioText SqlSnippetsBrowse}" x:Name="OpenSqlSnippetsMenuItem" />
+              <MenuItem Header="{loc:StudioText SqlSnippetSave}" x:Name="SaveSqlSnippetMenuItem" />
+            </MenuItem>
+            <Separator />
+            <MenuItem Header="{loc:StudioText SqlQueue}" x:Name="QueryQueueMenuItem" IsEnabled="False">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionQueueIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
           </MenuItem>
           <MenuItem Header="{loc:StudioText ViewMenu}">
             <MenuItem Header="{loc:StudioText QueryHistory}">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionHistoryIcon}" />
+              </MenuItem.Icon>
               <MenuItem Header="{loc:StudioText DockRight}" x:Name="HistoryDockRightMenuItem" IsChecked="True" ToggleType="Radio" GroupName="HistoryDock" />
               <MenuItem Header="{loc:StudioText DockTab}" x:Name="HistoryDockTabMenuItem" ToggleType="Radio" GroupName="HistoryDock" />
             </MenuItem>
             <MenuItem Header="{loc:StudioText DatabaseConnections}">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionConnectIcon}" />
+              </MenuItem.Icon>
               <MenuItem Header="{loc:StudioText DetailedConnectionMode}" x:Name="ConnectionDisplayDetailedMenuItem" IsChecked="True" ToggleType="Radio" GroupName="ConnectionDisplay" />
               <MenuItem Header="{loc:StudioText MinimalConnectionMode}" x:Name="ConnectionDisplayMinimalMenuItem" ToggleType="Radio" GroupName="ConnectionDisplay" />
             </MenuItem>
           </MenuItem>
           <MenuItem Header="{loc:StudioText HelpMenu}">
-            <MenuItem Header="{loc:StudioText CheckUpdates}" x:Name="CheckForUpdatesMenuItem" />
-            <MenuItem Header="{loc:StudioText AboutMenu}" x:Name="AboutMenuItem" />
+            <MenuItem Header="{loc:StudioText CheckUpdates}" x:Name="CheckForUpdatesMenuItem">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionRefreshIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="{loc:StudioText AboutMenu}" x:Name="AboutMenuItem">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionInfoIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
           </MenuItem>
         </Menu>
         <TextBlock DockPanel.Dock="Right" Text="{loc:StudioText ProductHeading}"
                    Classes="secondary brand" VerticalAlignment="Center" Margin="12,0" />
         <Menu DockPanel.Dock="Right" Background="Transparent">
-          <MenuItem Header="{loc:StudioText ToggleTheme}" x:Name="ToggleThemeMenuItem" />
+          <MenuItem x:Name="ToggleThemeMenuItem" AutomationProperties.Name="{loc:StudioText ToggleTheme}">
+            <MenuItem.Header>
+              <StackPanel Classes="action-label">
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionAppearanceIcon}" />
+                <TextBlock Text="{loc:StudioText ToggleTheme}" />
+              </StackPanel>
+            </MenuItem.Header>
+          </MenuItem>
         </Menu>
       </DockPanel>
     </Border>
 
-    <Border Grid.Row="1" x:Name="MigrationWarning" IsVisible="False" Padding="10,6"
-            Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioAccentBrush}"
-            BorderThickness="0,0,0,2">
-      <DockPanel LastChildFill="True">
-        <Button DockPanel.Dock="Right" x:Name="ShowMigrationButton" Classes="action compact"
-                Content="{loc:StudioText SchemaShowMigration}" />
-        <TextBlock x:Name="MigrationWarningText" Classes="information" VerticalAlignment="Center"
-                   TextWrapping="Wrap" Margin="0,0,10,0" />
-      </DockPanel>
-    </Border>
+    <StackPanel Grid.Row="1">
+      <Border x:Name="MigrationWarning" IsVisible="False" Padding="10,6"
+              Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioAccentBrush}"
+              BorderThickness="0,0,0,2">
+        <DockPanel LastChildFill="True">
+          <Button DockPanel.Dock="Right" x:Name="ShowMigrationButton" Classes="action compact"
+                  Content="{loc:StudioText SchemaShowMigration}" />
+          <TextBlock x:Name="MigrationWarningText" Classes="information" VerticalAlignment="Center"
+                     TextWrapping="Wrap" Margin="0,0,10,0" />
+        </DockPanel>
+      </Border>
+      <Border x:Name="PendingDeletionBanner" IsVisible="False" BorderThickness="0,0,0,2"
+              Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioErrorBrush}">
+        <Grid>
+          <Border Background="{DynamicResource StudioErrorBrush}" Opacity="0.08" IsHitTestVisible="False" />
+          <Grid Margin="12,8" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <PathIcon Classes="action-icon" Data="{StaticResource ActionClearIcon}"
+                      Foreground="{DynamicResource StudioErrorBrush}" />
+            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+              <TextBlock x:Name="PendingDeletionHeading" Text="{loc:StudioText TableDeletePendingApproval}" Classes="panel-title error" />
+              <TextBlock x:Name="PendingDeletionDetails" Classes="secondary" TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding $self.Text}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button x:Name="RollbackPendingDeletionButton" Classes="action compact"
+                      Content="{loc:StudioText RollbackTransaction}" Click="OnRollbackPendingDeletion" />
+              <Button x:Name="CommitPendingDeletionButton" Classes="action compact"
+                      Content="{loc:StudioText TableCommitDeletion}" Click="OnCommitPendingDeletion"
+                      Foreground="{DynamicResource StudioErrorBrush}" BorderBrush="{DynamicResource StudioErrorBrush}" />
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </Border>
+    </StackPanel>
     <Grid Grid.Row="2">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="290" MinWidth="270" />

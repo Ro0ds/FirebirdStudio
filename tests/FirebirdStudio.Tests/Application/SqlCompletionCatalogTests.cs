@@ -5,6 +5,50 @@ namespace FirebirdStudio.Tests.Application;
 
 public sealed class SqlCompletionCatalogTests
 {
+    [Theory]
+    [InlineData("/", 0)]
+    [InlineData("SELECT (/user-tables", 8)]
+    [InlineData("SELECT 1;\n /weekly_sales", 11)]
+    [InlineData("SELECT amount/total", -1)]
+    [InlineData("SELECT amount / total", -1)]
+    [InlineData("-- /user-tables", -1)]
+    [InlineData("/* /user-tables", -1)]
+    [InlineData("SELECT ' /user-tables", -1)]
+    [InlineData("SELECT \" /user-tables", -1)]
+    [InlineData("SELECT q'[ /user-tables", -1)]
+    public void FindsSlashShortcutsOnlyAtSqlTokenBoundaries(string sql, int expected)
+    {
+        Assert.Equal(expected, SqlCompletionCatalog.FindSlashCommand(sql, sql.Length));
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM emp|esa", "EMPRESA", "SELECT * FROM EMPRESA")]
+    [InlineData("SELECT e.cod_|em, e.nome FROM EMPRESA e", "COD_EMP", "SELECT e.COD_EMP, e.nome FROM EMPRESA e")]
+    [InlineData("SELECT * FROM rdb$da|tbase;", "RDB$DATABASE", "SELECT * FROM RDB$DATABASE;")]
+    [InlineData("SELECT * FROM emp|", "EMPRESA", "SELECT * FROM EMPRESA")]
+    [InlineData("SELECT * FROM |empesa;", "EMPRESA", "SELECT * FROM EMPRESA;")]
+    public void ReplacesTheIdentifierOnBothSidesOfTheCaret(string markedSql, string replacement, string expected)
+    {
+        var caret = markedSql.IndexOf('|');
+        var sql = markedSql.Remove(caret, 1);
+        var (offset, length) = SqlCompletionCatalog.GetReplacementRange(sql, caret);
+
+        Assert.Equal(expected, sql.Remove(offset, length).Insert(offset, replacement));
+    }
+
+    [Theory]
+    [InlineData("SELECT t.id AS key, t.name FROM empresa t WHERE t.id = 1", "EMPRESA")]
+    [InlineData("SELECT * FROM \"My Table\" WHERE ID = 1", "My Table")]
+    [InlineData("SELECT * FROM t, t t2 WHERE t.id = t2.id", null)]
+    [InlineData("SELECT * FROM t JOIN t t2 ON t.id = t2.id", null)]
+    [InlineData("SELECT DISTINCT id FROM t", null)]
+    [InlineData("SELECT id FROM t GROUP BY id", null)]
+    [InlineData("SELECT id FROM t UNION ALL SELECT id FROM t", null)]
+    public void FindsTheSingleEditableSelectRelation(string sql, string? expected)
+    {
+        Assert.Equal(expected, SqlCompletionCatalog.GetRecordSelectTable(sql));
+    }
+
     private static readonly IReadOnlyList<DatabaseMetadataObject> Schema =
     [
         new("Table", "CUSTOMER", null, string.Empty,

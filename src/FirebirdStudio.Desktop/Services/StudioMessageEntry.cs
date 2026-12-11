@@ -4,7 +4,8 @@ internal sealed record StudioMessageEntry(
     DateTimeOffset Timestamp,
     string Severity,
     string Context,
-    string Details)
+    string Details,
+    (int Start, int Length)? DiagnosticRange = null)
 {
     public string TimeText => Timestamp.ToLocalTime().ToString("T", StudioText.Culture);
     public string TimestampText => Timestamp.ToLocalTime().ToString("G", StudioText.Culture) +
@@ -12,6 +13,9 @@ internal sealed record StudioMessageEntry(
     public string Summary { get; } = Summarize(Details);
     public string SeverityLabel => StudioText.T(Severity);
     public string AccessibleDetails => $"{TimestampText} · {SeverityLabel} · {Summary}";
+    public string? Diagnostic => DiagnosticRange is { } range && range.Start < Details.Length
+        ? Details.Substring(range.Start, Math.Min(range.Length, Details.Length - range.Start))
+        : null;
 
     public bool IsSuccess => Severity == "Success";
     public bool IsWarning => Severity == "Warning";

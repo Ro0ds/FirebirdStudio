@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using AvaloniaEdit;
 using FirebirdStudio.Application.Connections;
+using FirebirdStudio.Application.Sql;
 using FirebirdStudio.Core.Connections;
 
 namespace FirebirdStudio.Desktop.Views;
@@ -21,9 +22,22 @@ internal sealed partial class TableInspectorView : UserControl
     public int Offset { get; set; }
     public DatabaseTableDataPage? Page { get; set; }
     public CancellationTokenSource? PageLifetime { get; set; }
+    public CancellationTokenSource? PendingPageLifetime { get; set; }
+
+    public GridFilter Filter { get; set; } = GridFilter.Empty;
+    public TextBox FilterSearch => TableFilterSearchBox;
+    public Button ApplyFilter => ApplyTableFilterButton;
+    public Button AdvancedFilter => AdvancedTableFilterButton;
+    public Button ClearFilter => ClearTableFilterButton;
+    public Button EditDefinition => EditTableDefinitionButton;
+    public Button EditRow => EditTableRowButton;
+    public bool IsEditingRow { get; set; }
 
     public void ReleasePage()
     {
+        PendingPageLifetime?.Cancel();
+        PendingPageLifetime?.Dispose();
+        PendingPageLifetime = null;
         PageLifetime?.Cancel();
         PageLifetime?.Dispose();
         PageLifetime = null;

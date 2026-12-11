@@ -27,6 +27,7 @@ public sealed partial class MainWindow
         public bool IsScript { get; set; }
         public bool ManualTransactions { get; set; }
         public bool FinishingTransaction { get; set; }
+        public bool TransactionMayHaveWrites { get; set; }
         public ISqlEditorTransaction? Transaction { get; set; }
         public ConnectionSessionInfo? TransactionSession { get; set; }
     }
@@ -37,6 +38,7 @@ public sealed partial class MainWindow
         public MessagesView Messages { get; } = new();
         public ObservableCollection<StudioMessageEntry> Entries { get; } = [];
         public bool ShowsMessages { get; set; }
+        public ConnectionSessionInfo? ResultSession { get; set; }
     }
 
     private sealed class QueuedSqlExecution(ConnectionSessionInfo session, string sql,
@@ -80,6 +82,8 @@ public sealed partial class MainWindow
         output.Messages.CopyDetailsRequested += async details =>
             await CopyToClipboardAsync(details, T("CopyingMessageDetails"), T("MessageDetailsCopied"));
         output.Results.ClearRequested += async (_, _) => await ClearResultsAsync(editor);
+        output.Results.EditRecordRequested += async (_, _) => await ChangeSqlResultRecordAsync(editor, output, delete: false);
+        output.Results.DeleteRecordRequested += async (_, _) => await ChangeSqlResultRecordAsync(editor, output, delete: true);
         output.Results.NextPageRequested += async (_, _) => await ReadNextSqlResultPageAsync(editor);
         output.Results.PreviousPageRequested += (_, _) => ShowPreviousSqlResultPage(editor);
         output.Results.StopPagingRequested += async (_, _) => await CloseSqlResultPagesAsync(editor, keepHistory: true);

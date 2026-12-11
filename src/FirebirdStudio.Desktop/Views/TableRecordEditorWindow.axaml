@@ -1,0 +1,64 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:FirebirdStudio.Desktop.Services"
+        x:Class="FirebirdStudio.Desktop.Views.TableRecordEditorWindow"
+        Width="800" Height="590" MinWidth="510" MinHeight="350"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Border.record-field">
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioDividerBrush}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="12,9" />
+    </Style>
+    <Style Selector="Border.record-field.changed">
+      <Setter Property="Background" Value="{DynamicResource StudioListSelectionBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StudioAccentBrush}" />
+      <Setter Property="BorderThickness" Value="2,0,0,1" />
+      <Setter Property="Padding" Value="10,9,12,9" />
+    </Style>
+  </Window.Styles>
+  <Grid Margin="18" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="12">
+    <Border Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioDividerBrush}"
+            BorderThickness="1" CornerRadius="6" Padding="14,12">
+      <StackPanel Spacing="4">
+        <TextBlock x:Name="RecordHeading" Classes="section-title" TextWrapping="Wrap" />
+        <SelectableTextBlock x:Name="RecordKey" Classes="secondary" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+    <TextBox Grid.Row="1" x:Name="SearchFieldsBox" Watermark="{loc:StudioText TableRecordSearchFields}"
+             AutomationProperties.Name="{loc:StudioText TableRecordSearchFields}" />
+    <Border Grid.Row="2" Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioDividerBrush}"
+            BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+      <Grid RowDefinitions="Auto,*">
+        <Border Padding="12,8" BorderBrush="{DynamicResource StudioDividerBrush}" BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="170,*,70" ColumnSpacing="12">
+            <TextBlock Text="{loc:StudioText Field}" Classes="panel-title" />
+            <TextBlock Grid.Column="1" Text="{loc:StudioText GridFilterValue}" Classes="panel-title" />
+            <TextBlock Grid.Column="2" Text="{loc:StudioText Null}" Classes="secondary" HorizontalAlignment="Center" />
+          </Grid>
+        </Border>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="FieldsPanel" />
+        </ScrollViewer>
+        <TextBlock Grid.Row="1" x:Name="NoMatchingFieldsText" IsVisible="False" Text="{loc:StudioText TableRecordNoMatchingFields}"
+                   Classes="secondary" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+    <TextBlock Grid.Row="3" x:Name="SaveError" IsVisible="False" TextWrapping="Wrap" Classes="error" />
+    <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <TextBlock x:Name="ChangesCountText" Classes="secondary" VerticalAlignment="Center" />
+        <Button x:Name="RevertButton" Classes="action compact" Content="{loc:StudioText TableRecordRevert}" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="CancelButton" Content="{loc:StudioText Cancel}" IsCancel="True" Classes="action" />
+        <Button x:Name="SaveButton" Classes="action accent" IsEnabled="False" AutomationProperties.Name="{loc:StudioText Save}">
+          <StackPanel Classes="action-label">
+            <PathIcon Classes="action-icon" Data="{StaticResource ActionConfirmIcon}" />
+            <TextBlock Text="{loc:StudioText Save}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

@@ -20,16 +20,27 @@ public static class FirebirdSqlFormatter
 
     internal readonly record struct Token(string Text, bool IsWord, bool IsComment = false);
 
+    private readonly record struct QueryScope(int Depth, int Indent, int OuterIndent, int OuterCaseDepth,
+        bool OuterWhere, bool OuterSelect, bool OuterSet, bool OuterJoinContinuation, bool OuterPendingByBreak);
+
     public static string Format(string? source) => Format(source, proceduralSource: false);
+
+    public static string Format(string? source, SqlFormatterOptions options) =>
+        Format(source, proceduralSource: false, options);
 
     public static string FormatProceduralSource(string? source) => Format(source, proceduralSource: true);
 
-    private static string Format(string? source, bool proceduralSource)
+    private static string Format(string? source, bool proceduralSource, SqlFormatterOptions? options = null)
     {
         if (string.IsNullOrWhiteSpace(source))
             return string.Empty;
 
         var tokens = Tokenize(source);
+        if (options is { FinalSemicolon: SqlFinalSemicolon.Add or SqlFinalSemicolon.Remove })
+            ApplyFinalSemicolon(tokens, options.FinalSemicolon);
+        var indentSpaces = Math.Clamp(options?.IndentSpaces ?? 4, 1, 16);
+        var wrapColumn = options is { WrapColumn: > 0 } ? Math.Clamp(options.WrapColumn, 40, 240) : 0;
+        var layout = options is { UseCustomLayout: true } ? SqlFormatterOptions.ParseLayout(options.Layout) : null;
         var output = new StringBuilder(source.Length + 64);
         var indent = 0;
         var depth = 0;
@@ -50,6 +61,9 @@ public static class FirebirdSqlFormatter
         var sourcePreamble = proceduralSource;
         var viewBody = false;
         var triggerHeader = false;
+        var lineStart = 0;
+        var pendingByBreak = false;
+        var queries = new Stack<QueryScope>();
 
         void TrimEndSpaces()
         {
@@ -62,23 +76,31 @@ public static class FirebirdSqlFormatter
             TrimEndSpaces();
             if (lineHasContent)
                 output.AppendLine();
+            lineStart = output.Length;
             lineHasContent = false;
             previous = string.Empty;
         }
 
         void Append(string value, bool space = true)
         {
+            var needsSpace = lineHasContent && space && previous is not "(" and not "." and not ":" &&
+                             output.Length > 0 && output[^1] != ' ' && output[^1] != '\n';
+            var wrap = needsSpace && wrapColumn > 0 && output.Length - lineStart + 1 + value.Length > wrapColumn;
+            if (wrap)
+                NewLine();
             if (!lineHasContent)
             {
-                output.Append(' ', Math.Max(0, indent) * 4);
+                var baseIndent = queries.TryPeek(out var scope) ? scope.Indent : blockDepth;
+                var lineIndent = wrap ? Math.Max(indent, baseIndent + 1) : indent;
+                output.Append(' ', Math.Max(0, lineIndent) * indentSpaces);
                 lineHasContent = true;
             }
-            else if (space && previous is not "(" and not "." and not ":" &&
-                     output.Length > 0 && output[^1] != ' ' && output[^1] != '\n')
-            {
+            else if (needsSpace)
                 output.Append(' ');
-            }
 
+            var lastNewline = value.LastIndexOf('\n');
+            if (lastNewline >= 0)
+                lineStart = output.Length + lastNewline + 1;
             output.Append(value);
             previous = value;
         }
@@ -98,6 +120,10 @@ public static class FirebirdSqlFormatter
                 NewLine();
                 continue;
             }
+
+            var insideQuery = queries.TryPeek(out var query);
+            var atQueryLevel = depth == (insideQuery ? query.Depth : 0);
+            var queryIndent = insideQuery ? query.Indent : blockDepth;
 
             if (token.IsWord)
             {
@@ -143,11 +169,17 @@ public static class FirebirdSqlFormatter
                         NewLine();
                 }
 
-                var clause = depth == 0 && caseDepth == 0 &&
-                    (upper is "SELECT" or "FROM" or "WHERE" or "HAVING" or "RETURNING" or "UNION" ||
+                var distinctFrom = upper == "FROM" && i >= 2 &&
+                    tokens[i - 1].Text.Equals("DISTINCT", StringComparison.OrdinalIgnoreCase) &&
+                    (tokens[i - 2].Text.Equals("IS", StringComparison.OrdinalIgnoreCase) ||
+                     i >= 3 && tokens[i - 2].Text.Equals("NOT", StringComparison.OrdinalIgnoreCase) &&
+                     tokens[i - 3].Text.Equals("IS", StringComparison.OrdinalIgnoreCase));
+                var clause = atQueryLevel && caseDepth == 0 &&
+                    (upper is "SELECT" or "WHERE" or "HAVING" or "RETURNING" or "UNION" ||
+                     upper == "FROM" && !distinctFrom ||
                      upper == "GROUP" && next == "BY" || upper == "ORDER" && next == "BY");
                 var joinModifier = upper is "INNER" or "LEFT" or "RIGHT" or "FULL" or "CROSS";
-                var join = depth == 0 && caseDepth == 0 && (upper == "JOIN" && !joinContinuation ||
+                var join = atQueryLevel && caseDepth == 0 && (upper == "JOIN" && !joinContinuation ||
                     joinModifier && (next == "JOIN" || next == "OUTER"));
                 if (upper == "JOIN" && joinContinuation)
                     joinContinuation = false;
@@ -157,7 +189,8 @@ public static class FirebirdSqlFormatter
                     if (lineHasContent && !(upper == "SELECT" && previous == "FOR"))
                         NewLine();
 
-                    indent = blockDepth;
+                    indent = queryIndent;
+                    pendingByBreak = false;
 
                     if (joinModifier && (next == "JOIN" || next == "OUTER"))
                         joinContinuation = true;
@@ -183,7 +216,7 @@ public static class FirebirdSqlFormatter
                         setClause = false;
                     }
                 }
-                else if (depth == 0 && caseDepth == 0 && whereClause && (upper is "AND" or "OR"))
+                else if (atQueryLevel && caseDepth == 0 && whereClause && (upper is "AND" or "OR"))
                 {
                     NewLine();
                 }
@@ -242,9 +275,25 @@ public static class FirebirdSqlFormatter
                 Append(Keywords.Contains(raw) || isTriggerActiveKeyword || isAlterColumnType ? upper : raw);
                 if (triggerHeader && (upper is "BEFORE" or "AFTER"))
                     triggerHeader = false;
-                if (depth == 0 && tableDefinitionDepth == 0 &&
-                    (upper == "SELECT" || upper == "SET" && updateStatement))
+                if (atQueryLevel && (insideQuery || tableDefinitionDepth == 0) &&
+                    (upper == "SELECT" || upper == "SET" && updateStatement && depth == 0))
                     indent++;
+                if (clause && layout?.Contains(upper) == true)
+                {
+                    if (upper is "GROUP" or "ORDER")
+                        pendingByBreak = true;
+                    else
+                    {
+                        indent = queryIndent + 1;
+                        NewLine();
+                    }
+                }
+                else if (atQueryLevel && pendingByBreak && upper == "BY")
+                {
+                    pendingByBreak = false;
+                    indent = queryIndent + 1;
+                    NewLine();
+                }
                 if (caseDepth == 0 && (upper is "THEN" or "DO" or "ELSE"))
                     NewLine();
                 continue;
@@ -253,7 +302,8 @@ public static class FirebirdSqlFormatter
             switch (raw)
             {
                 case "(":
-                    Append(raw, tableDefinitionPending || previous is "FROM" or "IN" or "INTO" or "VALUES" or "AS" or "EXISTS" or "IF" or "WHILE" or "FOR" or "KEY" or "CHECK" or "RETURNS");
+                    var startsQuery = StartsParenthesizedQuery(tokens, i + 1);
+                    Append(raw, startsQuery || tableDefinitionPending || previous is "FROM" or "IN" or "INTO" or "VALUES" or "AS" or "EXISTS" or "IF" or "WHILE" or "FOR" or "KEY" or "CHECK" or "RETURNS");
                     depth++;
                     if (tableDefinitionPending)
                     {
@@ -262,9 +312,31 @@ public static class FirebirdSqlFormatter
                         indent++;
                         NewLine();
                     }
+                    else if (startsQuery)
+                    {
+                        queries.Push(new QueryScope(depth, indent + 1, indent, caseDepth,
+                            whereClause, selectClause, setClause, joinContinuation, pendingByBreak));
+                        indent++;
+                        caseDepth = 0;
+                        whereClause = selectClause = setClause = joinContinuation = pendingByBreak = false;
+                        NewLine();
+                    }
                     break;
                 case ")":
-                    if (tableDefinitionDepth == depth)
+                    if (insideQuery && atQueryLevel)
+                    {
+                        queries.Pop();
+                        NewLine();
+                        indent = query.OuterIndent;
+                        caseDepth = query.OuterCaseDepth;
+                        whereClause = query.OuterWhere;
+                        selectClause = query.OuterSelect;
+                        setClause = query.OuterSet;
+                        joinContinuation = query.OuterJoinContinuation;
+                        pendingByBreak = query.OuterPendingByBreak;
+                        Append(raw, false);
+                    }
+                    else if (tableDefinitionDepth == depth)
                     {
                         if (lineHasContent)
                             NewLine();
@@ -283,7 +355,7 @@ public static class FirebirdSqlFormatter
                 case ",":
                     TrimEndSpaces();
                     output.Append(',');
-                    if (tableDefinitionDepth == depth || depth == 0 && (setClause || selectClause))
+                    if (tableDefinitionDepth == depth || atQueryLevel && (setClause || selectClause))
                         NewLine();
                     else
                         output.Append(' ');
@@ -329,6 +401,33 @@ public static class FirebirdSqlFormatter
         return result.Length == 0 ? result : result + Environment.NewLine;
     }
 
+    private static bool StartsParenthesizedQuery(List<Token> tokens, int index)
+    {
+        while (index < tokens.Count && tokens[index].IsComment)
+            index++;
+        return index < tokens.Count && tokens[index].IsWord &&
+            (tokens[index].Text.Equals("SELECT", StringComparison.OrdinalIgnoreCase) ||
+             tokens[index].Text.Equals("WITH", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void ApplyFinalSemicolon(List<Token> tokens, SqlFinalSemicolon mode)
+    {
+        // Script separators and PSQL terminators must survive unchanged.
+        var first = tokens.Find(token => !token.IsComment).Text?.ToUpperInvariant();
+        if (first is not ("SELECT" or "WITH" or "INSERT" or "UPDATE" or "DELETE" or "MERGE"))
+            return;
+
+        var last = tokens.FindLastIndex(token => !token.IsComment);
+        var semicolon = tokens.FindIndex(token => token.Text == ";");
+        if (semicolon >= 0 && semicolon != last)
+            return;
+
+        if (mode == SqlFinalSemicolon.Add && semicolon < 0)
+            tokens.Insert(last + 1, new Token(";", false));
+        else if (mode == SqlFinalSemicolon.Remove && semicolon >= 0)
+            tokens.RemoveAt(semicolon);
+    }
+
     internal static List<Token> Tokenize(string source)
     {
         var tokens = new List<Token>();
@@ -368,10 +467,24 @@ public static class FirebirdSqlFormatter
                 continue;
             }
 
-            if (c is '\'' or '"')
+            if (FirebirdSqlScriptParser.TryGetAlternativeQuote(source, i, out var closing))
             {
-                var quote = c;
-                var start = i++;
+                var start = i;
+                i += 3;
+                while (i + 1 < source.Length && (source[i] != closing || source[i + 1] != '\''))
+                    i++;
+                i = Math.Min(i + 2, source.Length);
+                tokens.Add(new Token(source[start..i], false));
+                continue;
+            }
+
+            var hexLiteral = c is 'x' or 'X' && i + 1 < source.Length && source[i + 1] == '\'';
+            if (hexLiteral || c is '\'' or '"')
+            {
+                var start = i;
+                if (hexLiteral)
+                    i++;
+                var quote = source[i++];
                 while (i < source.Length)
                 {
                     if (source[i++] != quote)
