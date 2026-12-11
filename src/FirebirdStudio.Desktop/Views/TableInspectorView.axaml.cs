@@ -29,6 +29,9 @@ internal sealed partial class TableInspectorView : UserControl
     public Button ApplyFilter => ApplyTableFilterButton;
     public Button AdvancedFilter => AdvancedTableFilterButton;
     public Button ClearFilter => ClearTableFilterButton;
+    public Button EditDefinition => EditTableDefinitionButton;
+    public Button EditRow => EditTableRowButton;
+    public bool IsEditingRow { get; set; }
 
     public void ReleasePage()
     {

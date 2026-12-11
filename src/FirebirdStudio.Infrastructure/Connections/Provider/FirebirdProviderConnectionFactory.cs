@@ -655,19 +655,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 await using var transaction = showPage is null ? null : connection.BeginTransaction();
                 var blobScope = showPage is null ? null : new BlobPreviewScope();
                 Dictionary<(int Row, int Column), BlobCell>? blobs = null;
-                var primaryKeyColumns = new List<string>();
-                const string primaryKeySql =
-                    "SELECT TRIM(s.RDB$FIELD_NAME) FROM RDB$RELATION_CONSTRAINTS rc " +
-                    "JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = rc.RDB$INDEX_NAME " +
-                    "WHERE rc.RDB$RELATION_NAME = @relationName AND rc.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY' " +
-                    "ORDER BY s.RDB$FIELD_POSITION";
-                await using (var command = CreateCommand(primaryKeySql, transaction))
-                {
-                    AddParameter(command, "@relationName", tableName);
-                    await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                        primaryKeyColumns.Add(reader.GetString(0).Trim());
-                }
+                var (primaryKeyColumns, canEditRecords) =
+                    await ReadTableKeyAsync(tableName, transaction, cancellationToken).ConfigureAwait(false);
 
                 if (cursorValues is not null && (primaryKeyColumns.Count == 0 || cursorValues.Count != primaryKeyColumns.Count))
                     throw new ArgumentException("A valid primary-key cursor is required for keyset paging.", nameof(cursorValues));
@@ -761,7 +750,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 }
 
                 var hasPrevious = hasStableOrder
-                    ? previous ? hasMoreInDirection : cursorValues is not null
+                    ? previous ? hasMoreInDirection : cursorValues is not null || offset > 0
                     : offset > 0;
                 var hasNext = hasStableOrder
                     ? previous ? cursorValues is not null : hasMoreInDirection
@@ -770,7 +759,11 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 IReadOnlyList<object?>? lastKeyValues = keyRows.Count > 0 ? keyRows[^1] : null;
                 var page = new DatabaseTableDataPage(
                     columns, rows, offset, pageSize, hasPrevious, hasNext, hasStableOrder,
-                    firstKeyValues, lastKeyValues) { Blobs = blobs };
+                    firstKeyValues, lastKeyValues)
+                {
+                    Blobs = blobs,
+                    RowKeys = canEditRecords ? keyRows.Select(values => new TableRecordKey(primaryKeyColumns, values)).ToArray() : null
+                };
                 if (showPage is not null)
                     await blobScope!.WhileBrowsingAsync(async () =>
                     {
@@ -798,6 +791,19 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 var stopwatch = Stopwatch.StartNew();
                 await using var ownedTransaction = existingTransaction is null ? connection.BeginTransaction() : null;
                 var transaction = existingTransaction ?? ownedTransaction!;
+                // Paged SELECTs keep row identity during a manual transaction. The editor
+                // decides when those cached results can safely be edited.
+                var recordTable = existingTransaction is null || continueAfterPage is not null
+                    ? SqlCompletionCatalog.GetRecordSelectTable(sql) : null;
+                List<string>? recordKeyColumns = null;
+                List<TableRecordKey>? recordKeys = null;
+                HashSet<string>? recordColumns = null;
+                if (recordTable is not null)
+                {
+                    var (key, canEdit) = await ReadTableKeyAsync(recordTable, transaction, cancellationToken).ConfigureAwait(false);
+                    if (canEdit)
+                        recordKeyColumns = key;
+                }
                 try
                 {
                     var columns = new List<string>();
@@ -833,6 +839,20 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
 
                         if (columns.Count > 0)
                         {
+                            var recordKeyOrdinals = Array.Empty<int>();
+                            if (recordKeyColumns is not null && reader.GetSchemaTable() is { } schema)
+                            {
+                                var direct = schema.Rows.Cast<System.Data.DataRow>()
+                                    .Where(row => string.Equals(row["BaseTableName"] as string, recordTable, StringComparison.Ordinal))
+                                    .Select(row => (Name: (string)row["BaseColumnName"], Ordinal: (int)row["ColumnOrdinal"]))
+                                    .ToLookup(item => item.Name, item => item.Ordinal, StringComparer.Ordinal);
+                                if (recordKeyColumns.All(direct.Contains))
+                                {
+                                    recordKeyOrdinals = recordKeyColumns.Select(column => direct[column].First()).ToArray();
+                                    recordColumns = direct.Select(column => column.Key).ToHashSet(StringComparer.Ordinal);
+                                    recordKeys = [];
+                                }
+                            }
                             var hasRow = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
                             while (hasRow)
                             {
@@ -882,6 +902,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                                 }
 
                                 rows.Add(row);
+                                recordKeys?.Add(new TableRecordKey(recordKeyColumns!,
+                                    recordKeyOrdinals.Select(reader.GetValue).ToArray()));
                                 sortValues.Add(sortableRow);
                                 if (rowTruncated && continueAfterPage is null)
                                 {
@@ -901,12 +923,14 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                                 {
                                     SortValues = sortValues,
                                     ExecutionPlan = executionPlan,
-                                    Blobs = blobs
+                                    Blobs = blobs, RecordTable = recordTable, RecordColumns = recordColumns, RecordKeys = recordKeys
                                 };
                                 if (!await blobScope!.WhileBrowsingAsync(() => continueAfterPage(page, cancellationToken)).ConfigureAwait(false))
                                     break;
 
                                 rows = [];
+                                if (recordKeys is not null)
+                                    recordKeys = [];
                                 sortValues = [];
                                 blobs = null;
                                 resultCharacters = 0;
@@ -919,7 +943,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                         if (!hasMoreRows && hasCapturedBlob && continueAfterPage is not null)
                         {
                             var finalPage = new SqlExecutionResult(columns, rows, rowsAffected, false, stopwatch.Elapsed)
-                                { SortValues = sortValues, ExecutionPlan = executionPlan, Blobs = blobs };
+                                { SortValues = sortValues, ExecutionPlan = executionPlan, Blobs = blobs,
+                                  RecordTable = recordTable, RecordColumns = recordColumns, RecordKeys = recordKeys };
                             await blobScope!.WhileBrowsingAsync(() => continueAfterPage(finalPage, cancellationToken)).ConfigureAwait(false);
                         }
                     }
@@ -932,6 +957,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 {
                     SortValues = sortValues,
                     ExecutionPlan = executionPlan,
+                    RecordTable = recordTable, RecordColumns = recordColumns, RecordKeys = recordKeys,
                     HasUnavailableBlobs = hasUnavailableBlobs
                 };
             }
@@ -967,6 +993,10 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 int pageSize, Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage,
                 CancellationToken cancellationToken) =>
                 owner.ExecuteSqlCoreAsync(sql, parameters, pageSize, continueAfterPage, cancellationToken, transaction);
+
+            public Task<bool> StageTableRecordDeletionAsync(string tableName, TableRecord original,
+                CancellationToken cancellationToken) =>
+                owner.StageTableRecordDeletionAsync(tableName, original, transaction, cancellationToken);
 
             public async Task FinishAsync(bool commit)
             {

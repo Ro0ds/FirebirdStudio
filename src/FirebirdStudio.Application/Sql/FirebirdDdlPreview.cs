@@ -179,6 +179,57 @@ public static class FirebirdDdlPreview
         return part is null ? null : part[(prefix.Length + 1)..].Trim();
     }
 
+    public static bool IsAlterForTable(string sql, string tableName)
+    {
+        var tokens = FirebirdSqlFormatter.Tokenize(sql).Where(token => !token.IsComment).Take(4).ToArray();
+        if (tokens.Length != 4 || !tokens[0].IsWord || !tokens[1].IsWord ||
+            !tokens[0].Text.Equals("ALTER", StringComparison.OrdinalIgnoreCase) ||
+            !tokens[1].Text.Equals("TABLE", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var name = tokens[2];
+        return name.IsWord
+            ? name.Text.ToUpperInvariant() == tableName
+            : name.Text.Length >= 2 && name.Text[0] == '"' && name.Text[^1] == '"' &&
+              name.Text[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal) == tableName;
+    }
+
+    public static IReadOnlyList<string> GetDroppedColumns(string sql, string tableName)
+    {
+        if (!IsAlterForTable(sql, tableName))
+            return [];
+
+        var tokens = FirebirdSqlFormatter.Tokenize(sql).Where(token => !token.IsComment).ToArray();
+        var dropped = new List<string>();
+        var depth = 0;
+        var startOfAction = true;
+        for (var i = 3; i < tokens.Length; i++)
+        {
+            if (startOfAction && IsWord(i, "DROP"))
+            {
+                var nameIndex = IsWord(i + 1, "COLUMN") ? i + 2 : i + 1;
+                if (nameIndex < tokens.Length && !IsWord(nameIndex, "CONSTRAINT"))
+                {
+                    var name = tokens[nameIndex];
+                    if (name.IsWord)
+                        dropped.Add(name.Text.ToUpperInvariant());
+                    else if (name.Text.Length >= 2 && name.Text[0] == '"' && name.Text[^1] == '"')
+                        dropped.Add(name.Text[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal));
+                }
+            }
+
+            if (tokens[i].Text == "(")
+                depth++;
+            else if (tokens[i].Text == ")")
+                depth--;
+            startOfAction = depth == 0 && tokens[i].Text == ",";
+        }
+        return dropped;
+
+        bool IsWord(int index, string value) => index < tokens.Length && tokens[index].IsWord &&
+            tokens[index].Text.Equals(value, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string QuoteIdentifier(string identifier) =>
         "\"" + identifier.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 }

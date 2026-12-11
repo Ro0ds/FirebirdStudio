@@ -168,6 +168,7 @@ public sealed class FirebirdTcpIntegrationTests
             await VerifyRoutineMetadataAsync(sessions, connected.Session, ct);
             await VerifySqlScriptAsync(sessions, connected.Session, ct);
             await VerifyTableFiltersAsync(sessions, connected.Session, ct);
+            await VerifyTableRecordsAsync(sessions, connected.Session, ct);
             await VerifyManualTransactionsAsync(sessions, connected.Session, ct);
 
             using var closeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -485,8 +486,12 @@ public sealed class FirebirdTcpIntegrationTests
             Assert.Empty((await sessions.ExecuteSqlAsync(session.ProfileId, query, ct)).Rows);
             var preview = await transaction.ReadPagesAsync(query, null, 1, (_, _) => Task.FromResult(false), ct);
             Assert.True(preview.HasMoreRows);
+            Assert.Equal("STUDIO_TX_TEST", preview.RecordTable);
+            var selectedKey = Assert.Single(preview.RecordKeys!);
             await transaction.FinishAsync(commit: true);
             Assert.False(transaction.IsOpen);
+            var committedRecord = await sessions.ReadTableRecordAsync(session, preview.RecordTable!, selectedKey, ct);
+            Assert.Equal("1", Assert.Single(Assert.IsType<TableRecord>(committedRecord).Fields).Value);
         }
         await using (var transaction = await sessions.OpenEditorTransactionAsync(session, ct))
         {
@@ -667,6 +672,151 @@ public sealed class FirebirdTcpIntegrationTests
         var persisted = await sessions.ExecuteSqlAsync(session.ProfileId,
             "SELECT ID FROM STUDIO_SCRIPT_TEST WHERE ID >= 10 ORDER BY ID", ct);
         Assert.Equal(new[] { "10", "12" }, persisted.Rows.Select(row => Assert.Single(row)));
+    }
+
+    private static async Task VerifyTableRecordsAsync(FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken token)
+    {
+        Task<SqlExecutionResult> Execute(string sql) => sessions.ExecuteSqlAsync(session.ProfileId, sql, token);
+        await Execute("""
+            CREATE TABLE STUDIO_EDIT (
+              COMPANY_ID INTEGER NOT NULL, RECORD_ID INTEGER NOT NULL,
+              LABEL VARCHAR(100), AMOUNT DECIMAL(9,2) NOT NULL, APPOINTMENT TIME, DUE DATE,
+              NOTES BLOB SUB_TYPE TEXT, PAYLOAD BLOB, COMPUTED_AMOUNT COMPUTED BY (AMOUNT * 2),
+              PRIMARY KEY (COMPANY_ID, RECORD_ID))
+            """);
+        await Execute("INSERT INTO STUDIO_EDIT (COMPANY_ID, RECORD_ID, LABEL, AMOUNT) VALUES (1, 1, 'first', 10.00)");
+        await Execute("INSERT INTO STUDIO_EDIT (COMPANY_ID, RECORD_ID, LABEL, AMOUNT) VALUES (2, 1, 'second', 20.00)");
+
+        var page = await sessions.GetTableDataPageAsync(session.ProfileId, "STUDIO_EDIT", 0, 10, cancellationToken: token);
+        var key = Assert.IsType<TableRecordKey>(page.RowKeys![1]);
+        var snapshot = Assert.IsType<TableRecord>(await sessions.ReadTableRecordAsync(session, "STUDIO_EDIT", key, token));
+        Assert.Equal(new[] { "COMPANY_ID", "RECORD_ID", "LABEL", "AMOUNT", "APPOINTMENT", "DUE", "NOTES", "PAYLOAD" },
+            snapshot.Fields.Select(field => field.Name));
+        Assert.Null(snapshot.Fields.Single(field => field.Name == "DUE").Value);
+
+        // A concurrent change to an untouched field is preserved.
+        await Execute("UPDATE STUDIO_EDIT SET DUE = '2026-12-11' WHERE COMPANY_ID = 2 AND RECORD_ID = 1");
+        Assert.True(await sessions.UpdateTableRecordAsync(session, "STUDIO_EDIT", snapshot,
+            new Dictionary<string, string?>
+            {
+                ["LABEL"] = "O'Reilly", ["AMOUNT"] = "27.50", ["APPOINTMENT"] = "14:30:12.0010",
+                ["NOTES"] = "First line\nSecond line", ["PAYLOAD"] = "00 FF 1A"
+            }, token));
+        var updated = Assert.IsType<TableRecord>(await sessions.ReadTableRecordAsync(session, "STUDIO_EDIT", key, token));
+        Assert.Equal(new[] { "2", "1", "O'Reilly", "27.50", "14:30:12.0010", "2026-12-11", "First line\nSecond line", "00FF1A" },
+            updated.Fields.Select(field => field.Value));
+
+        var select = await Execute("SELECT T.COMPANY_ID AS COMPANY, T.RECORD_ID AS ID, LABEL, AMOUNT * 2 AS EXPRESSION FROM STUDIO_EDIT T ORDER BY COMPANY");
+        Assert.Equal("STUDIO_EDIT", select.RecordTable);
+        Assert.Equal(new[] { "COMPANY_ID", "LABEL", "RECORD_ID" }, select.RecordColumns!.OrderBy(name => name));
+        Assert.Equal(key.Values, select.RecordKeys![1].Values);
+        var filtered = new GridFilter("O'Reilly", []).ApplyToPage(select);
+        Assert.Equal(key.Values, Assert.Single(filtered.RecordKeys!).Values);
+        Assert.Null((await Execute("SELECT LABEL FROM STUDIO_EDIT")).RecordKeys);
+        Assert.Null((await Execute("SELECT A.COMPANY_ID, A.RECORD_ID FROM STUDIO_EDIT A JOIN STUDIO_EDIT B ON A.RECORD_ID = B.RECORD_ID")).RecordKeys);
+
+
+        // A stale same-field edit must fail and only the row with the matching composite key may change.
+        Assert.False(await sessions.UpdateTableRecordAsync(session, "STUDIO_EDIT", snapshot,
+            new Dictionary<string, string?> { ["LABEL"] = "stale" }, token));
+        Assert.True(await sessions.UpdateTableRecordAsync(session, "STUDIO_EDIT", updated,
+            new Dictionary<string, string?> { ["LABEL"] = null }, token));
+        var check = await Execute("SELECT LABEL FROM STUDIO_EDIT ORDER BY COMPANY_ID");
+        Assert.Equal(new[] { "first", "NULL" }, check.Rows.Select(row => row[0]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sessions.UpdateTableRecordAsync(session, "STUDIO_EDIT", updated,
+            new Dictionary<string, string?> { ["COMPUTED_AMOUNT"] = "unsupported" }, token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sessions.UpdateTableRecordAsync(session, "STUDIO_EDIT", updated,
+            new Dictionary<string, string?> { ["AMOUNT"] = "27.501" }, token));
+
+        var afterNull = Assert.IsType<TableRecord>(await sessions.ReadTableRecordAsync(session, "STUDIO_EDIT", key, token));
+        Assert.True(await sessions.UpdateTableRecordAsync(session, "STUDIO_EDIT", afterNull,
+            new Dictionary<string, string?> { ["RECORD_ID"] = "9" }, token));
+        Assert.Null(await sessions.ReadTableRecordAsync(session, "STUDIO_EDIT", key, token));
+        var deleteResults = await Execute("""
+            SELECT COMPANY_ID AS COMPANY, RECORD_ID AS ROW_ID FROM STUDIO_EDIT ORDER BY COMPANY
+            """);
+        var selected = new GridFilter("", [new(1, "ROW_ID", GridFilterOperator.Equal, "9")]).ApplyToPage(deleteResults);
+        var moved = Assert.Single(selected.RecordKeys!);
+        var resultTable = Assert.IsType<string>(selected.RecordTable);
+        var deleteSnapshot = Assert.IsType<TableRecord>(
+            await sessions.ReadTableRecordAsync(session, resultTable, moved, token));
+        await Execute("UPDATE STUDIO_EDIT SET AMOUNT = 99 WHERE COMPANY_ID = 2 AND RECORD_ID = 9");
+        await using (var staleDelete = await sessions.OpenEditorTransactionAsync(session, token))
+            Assert.False(await staleDelete.StageTableRecordDeletionAsync(resultTable, deleteSnapshot, token));
+
+        var changed = Assert.IsType<TableRecord>(await sessions.ReadTableRecordAsync(session, resultTable, moved, token));
+        await using (var cancelledDelete = await sessions.OpenEditorTransactionAsync(session, token))
+        {
+            Assert.True(await cancelledDelete.StageTableRecordDeletionAsync(resultTable, changed, token));
+            var pending = await cancelledDelete.ExecuteAsync(
+                "SELECT RECORD_ID FROM STUDIO_EDIT WHERE COMPANY_ID = 2", null, token);
+            Assert.Empty(pending.Rows);
+            Assert.NotNull(await sessions.ReadTableRecordAsync(session, resultTable, moved, token));
+        }
+
+        Assert.NotNull(await sessions.ReadTableRecordAsync(session, resultTable, moved, token));
+        await using (var rolledBackDelete = await sessions.OpenEditorTransactionAsync(session, token))
+        {
+            Assert.True(await rolledBackDelete.StageTableRecordDeletionAsync(resultTable, changed, token));
+            await rolledBackDelete.FinishAsync(commit: false);
+        }
+        Assert.NotNull(await sessions.ReadTableRecordAsync(session, resultTable, moved, token));
+
+        await using (var committedDelete = await sessions.OpenEditorTransactionAsync(session, token))
+        {
+            Assert.True(await committedDelete.StageTableRecordDeletionAsync(resultTable, changed, token));
+            await committedDelete.FinishAsync(commit: true);
+        }
+
+        await using (var missingDelete = await sessions.OpenEditorTransactionAsync(session, token))
+            Assert.False(await missingDelete.StageTableRecordDeletionAsync(resultTable, changed, token));
+        Assert.Null(await sessions.ReadTableRecordAsync(session, "STUDIO_EDIT", moved, token));
+        Assert.Equal("first", Assert.Single(Assert.Single((await Execute("SELECT LABEL FROM STUDIO_EDIT")).Rows)));
+        Assert.False(await sessions.UpdateTableRecordAsync(session, "STUDIO_EDIT", updated,
+            new Dictionary<string, string?> { ["LABEL"] = "gone" }, token));
+
+        await Execute("""
+            CREATE TABLE STUDIO_EDIT_CHILD (
+              COMPANY_ID INTEGER, RECORD_ID INTEGER,
+              FOREIGN KEY (COMPANY_ID, RECORD_ID) REFERENCES STUDIO_EDIT (COMPANY_ID, RECORD_ID))
+            """);
+        await Execute("INSERT INTO STUDIO_EDIT_CHILD (COMPANY_ID, RECORD_ID) VALUES (1, 1)");
+        var firstKey = Assert.Single((await Execute("SELECT COMPANY_ID, RECORD_ID FROM STUDIO_EDIT")).RecordKeys!);
+        var firstRecord = Assert.IsType<TableRecord>(await sessions.ReadTableRecordAsync(session, "STUDIO_EDIT", firstKey, token));
+        var failedDelete = await sessions.OpenEditorTransactionAsync(session, token);
+        await using (failedDelete)
+        {
+            var error = await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(
+                () => failedDelete.StageTableRecordDeletionAsync("STUDIO_EDIT", firstRecord, token));
+            Assert.Contains("STUDIO_EDIT_CHILD", error.Message);
+        }
+        Assert.False(failedDelete.IsOpen);
+        Assert.NotNull(await sessions.ReadTableRecordAsync(session, "STUDIO_EDIT", firstKey, token));
+
+        var keyDrop = await Assert.ThrowsAsync<SchemaMigrationException>(() => FirebirdSchemaComparison.ApplyAsync(
+            sessions, session, "ALTER TABLE STUDIO_EDIT DROP COMPANY_ID;", token));
+        var diagnostic = Assert.IsType<string>(FirebirdErrorDetails.FindDiagnostic(keyDrop));
+        Assert.Contains("Cannot delete column being used in an Integrity Constraint", diagnostic);
+        Assert.DoesNotContain("unsuccessful metadata update", diagnostic);
+
+        const string failedDropSql = "ALTER TABLE STUDIO_EDIT DROP FIELD_THAT_DOES_NOT_EXIST";
+        var failedDrop = await Assert.ThrowsAsync<SchemaMigrationException>(() => FirebirdSchemaComparison.ApplyAsync(
+            sessions, session, "ALTER TABLE STUDIO_EDIT DROP NOTES;\n" + failedDropSql + ";", token));
+        Assert.Equal(2, failedDrop.Command.Line);
+        Assert.Equal(failedDropSql, failedDrop.Command.Sql);
+        Assert.Contains("NOTES", (await Execute("SELECT * FROM STUDIO_EDIT")).Columns);
+
+        const string stagedSchemaSql = "ALTER TABLE STUDIO_EDIT DROP NOTES; ALTER TABLE STUDIO_EDIT ADD EXTRA INTEGER;";
+        Assert.Contains("NOTES", (await Execute("SELECT * FROM STUDIO_EDIT")).Columns);
+        Assert.Equal(2, await FirebirdSchemaComparison.ApplyAsync(sessions, session, stagedSchemaSql, token));
+        var altered = await Execute("SELECT * FROM STUDIO_EDIT");
+        Assert.DoesNotContain("NOTES", altered.Columns);
+        Assert.Contains("EXTRA", altered.Columns);
+        Assert.Equal("first", Assert.Single((await Execute("SELECT LABEL FROM STUDIO_EDIT")).Rows)[0]);
+
+        await Execute("CREATE TABLE STUDIO_NO_EDIT_KEY (ID INTEGER)");
+        Assert.Null((await sessions.GetTableDataPageAsync(session.ProfileId, "STUDIO_NO_EDIT_KEY", 0, 10,
+            cancellationToken: token)).RowKeys);
     }
 
     private static async Task VerifyTableFiltersAsync(FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken token)

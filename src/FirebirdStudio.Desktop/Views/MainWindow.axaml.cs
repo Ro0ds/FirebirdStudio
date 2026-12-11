@@ -326,6 +326,11 @@ public sealed partial class MainWindow : Window
         this.FindControl<Button>("ShowMigrationButton")!.Click += (_, _) => _schemaComparison?.Activate();
         Closing += (_, args) =>
         {
+            if (_finishingRecordDeletion)
+            {
+                args.Cancel = true;
+                return;
+            }
             if (_migrationTarget is null) return;
             args.Cancel = true;
             ShowFooterNotification(T("SchemaMigrationCloseWarning", _migrationTarget.Name), "warning");
@@ -2071,11 +2076,19 @@ public sealed partial class MainWindow : Window
             if (manual && script is null && FirebirdSqlScriptParser.IsTransactionCommand(sql))
                 throw new InvalidOperationException(T("UseEditorTransactionButtons"));
 
+            output.ResultSession = request.Session;
             output.Results.ShowRunning();
             output.Messages.CurrentStatus.Text = T("ExecutingOnProfile", request.Session.ProfileName);
             UpdateActionAvailability();
             measurement?.StartDataRead();
             var transaction = await GetEditorTransactionAsync(editor, request.Session, cancellationToken);
+            output.Results.SetRecordTransactionOpen(transaction?.IsOpen == true);
+            if (transaction is not null)
+            {
+                editor.TransactionMayHaveWrites |= script is null
+                    ? !SqlCompletionCatalog.IsSelect(sql)
+                    : script.Any(command => !SqlCompletionCatalog.IsSelect(command.Sql));
+            }
             // A provider may block before returning an incomplete task, including
             // while starting a transaction or waiting for the statement result.
             SqlExecutionResult result;
@@ -3351,6 +3364,11 @@ public sealed partial class MainWindow : Window
         EnableMiddleClickClose(tab, () => { CloseTableDetailsTab(tab, inspector); return Task.CompletedTask; });
         inspector.Constraints.Tag = profile;
         inspector.Constraints.DoubleTapped += OnConstraintDoubleTapped;
+        inspector.EditDefinition.IsVisible = table.Kind == "Tables";
+        inspector.EditDefinition.Click += async (_, _) => await EditTableDefinitionAsync(inspector, table);
+        ConfigureTableRecordMenus(inspector, table);
+        inspector.EditRow.Click += async (_, _) => await EditTableRowAsync(inspector);
+        inspector.Data.SelectionChanged += (_, _) => UpdateEditTableRow(inspector);
         inspector.ApplyFilter.Click += async (_, _) => await ApplyTableFilterAsync(inspector);
         inspector.FilterSearch.KeyDown += async (_, args) =>
         {
@@ -3382,6 +3400,12 @@ public sealed partial class MainWindow : Window
         UpdateTableDataGridMode(inspector);
         _editorTabs.Items.Insert(_sqlEditors.Count + 1, tab);
         _editorTabs.SelectedItem = tab;
+        await LoadTableInspectorDetailsAsync(inspector, table);
+    }
+
+    private async Task LoadTableInspectorDetailsAsync(TableInspectorView inspector, DatabaseMetadataObject table)
+    {
+        var profile = inspector.Profile;
         inspector.Title.Text = T("LoadingObjectDetails", table.Name);
         inspector.PageStatus.Text = T("Loading");
         var revision = inspector.Revision;
@@ -3414,7 +3438,11 @@ public sealed partial class MainWindow : Window
             };
             inspector.Ddl.TextArea.TextView.Redraw();
             inspector.Title.Text = T("TableDetailsSummary", table.Name, fields.Length, constraints.Count);
-            await LoadTableDataPageAsync(inspector, 0, null, false);
+            var filter = inspector.Filter with
+            {
+                Rules = inspector.Filter.Rules.Where(rule => fields.Any(field => field.Name == rule.Column)).ToArray()
+            };
+            await LoadTableDataPageAsync(inspector, 0, null, false, filter);
         }
         catch (Exception exception)
         {
@@ -3460,6 +3488,8 @@ public sealed partial class MainWindow : Window
         if (inspector.ExperimentalGrid is null)
         {
             inspector.ExperimentalGrid = new ExperimentalResultsGrid(T("Data"), sortable: false);
+            AddDataRowMenuActions(inspector.ExperimentalGrid.RowMenu, inspector);
+            inspector.ExperimentalGrid.SelectionChanged += () => UpdateEditTableRow(inspector);
             inspector.ExperimentalGrid.CopyRequested += async row => await CopyToClipboardAsync(
                 ResultTable.FormatClipboardRow(row), T("CopyingResultRow"), T("ResultRowCopied"));
             inspector.Data.IsVisible = false;
@@ -3497,6 +3527,7 @@ public sealed partial class MainWindow : Window
         inspector.PageStatus.Text = T("LoadingRows", offset + 1, offset + TableDataPageSize);
         var lifetime = new CancellationTokenSource();
         inspector.PendingPageLifetime = lifetime;
+        UpdateEditTableRow(inspector);
         try
         {
             measurement?.StartDataRead();
@@ -3564,6 +3595,7 @@ public sealed partial class MainWindow : Window
                 inspector.ApplyFilter.IsEnabled = true;
                 inspector.AdvancedFilter.IsEnabled = inspector.Page is { Columns.Count: > 0 };
                 inspector.ClearFilter.IsEnabled = true;
+                UpdateEditTableRow(inspector);
             }
         }
     }
@@ -3717,22 +3749,32 @@ public sealed partial class MainWindow : Window
     }
 
     private void ReportError(string context, Exception exception, string? secretToRedact = null,
-        SqlEditorState? editor = null)
+        SqlEditorState? editor = null, bool expandDetails = false, string detailsPrefix = "")
     {
         var details = exception.ToString();
+        var diagnostic = FirebirdErrorDetails.FindDiagnostic(exception) ?? exception.GetBaseException().Message;
         if (!string.IsNullOrEmpty(secretToRedact))
+        {
             details = details.Replace(secretToRedact, "[REDACTED]", StringComparison.Ordinal);
-        ReportError(context, details, editor);
+            diagnostic = diagnostic.Replace(secretToRedact, "[REDACTED]", StringComparison.Ordinal);
+        }
+        var start = diagnostic.Length == 0 ? -1 : details.IndexOf(diagnostic, StringComparison.Ordinal);
+        ReportError(context, detailsPrefix + details, editor, expandDetails,
+            start < 0 ? null : (detailsPrefix.Length + start, diagnostic.Length));
     }
 
-    private void ReportError(string context, string details, SqlEditorState? editor = null)
+    private void ReportError(string context, string details, SqlEditorState? editor = null, bool expandDetails = false,
+        (int Start, int Length)? diagnosticRange = null)
     {
         editor ??= _displayedSqlEditor;
-        AddMessage("Error", context, details, editor);
+        var entry = AddMessage("Error", context, details, editor, diagnosticRange);
         var output = GetSqlOutput(editor);
         output.Messages.CurrentStatus.Text = T("OperationFailed", context);
         SelectSqlOutputTab(editor, showMessages: true);
-        output.Messages.ShowLatest();
+        if (expandDetails)
+            output.Messages.ShowEntry(entry);
+        else
+            output.Messages.ShowLatest();
         if (ReferenceEquals(_displayedSqlEditor, editor))
             ShowFooterNotification(T("OperationError", context), "error");
     }
@@ -3749,15 +3791,18 @@ public sealed partial class MainWindow : Window
             ShowFooterNotification(details, "information");
     }
 
-    private void AddMessage(string severity, string context, string details, SqlEditorState? editor = null)
+    private StudioMessageEntry AddMessage(string severity, string context, string details, SqlEditorState? editor = null,
+        (int Start, int Length)? diagnosticRange = null)
     {
         const int maximumDetailsCharacters = 30_000;
         if (details.Length > maximumDetailsCharacters)
             details = details[..maximumDetailsCharacters] + Environment.NewLine + T("DetailsTruncated");
         var messages = GetSqlOutput(editor ?? _displayedSqlEditor).Entries;
-        messages.Insert(0, new StudioMessageEntry(DateTimeOffset.Now, severity, context, details));
+        var entry = new StudioMessageEntry(DateTimeOffset.Now, severity, context, details, diagnosticRange);
+        messages.Insert(0, entry);
         while (messages.Count > 500)
             messages.RemoveAt(messages.Count - 1);
+        return entry;
     }
 
     private async Task ReportPerformanceAsync(PerformanceMeasurement measurement, string workload, SqlEditorState? editor = null)
@@ -3804,6 +3849,7 @@ public sealed partial class MainWindow : Window
         foreach (var row in _connectionItems)
             row.UpdateConnectionState(connectedProfileIds.Contains(row.Profile.Id));
 
+        UpdatePendingRecordDeletionBanner();
         UpdateActionAvailability();
     }
 

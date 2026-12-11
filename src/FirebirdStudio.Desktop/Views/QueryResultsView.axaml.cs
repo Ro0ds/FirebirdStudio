@@ -57,6 +57,28 @@ public sealed partial class QueryResultsView : UserControl
     private bool _sortDescending;
 
     internal event EventHandler? ClearRequested;
+    internal event EventHandler? EditRecordRequested;
+    internal event EventHandler? DeleteRecordRequested;
+    internal bool IsEditingRecord { get; private set; }
+    private bool _recordTransactionOpen;
+    private bool _recordRowsNeedRefresh;
+    private bool CanChangeRecords => !IsEditingRecord && !_recordTransactionOpen && !_recordRowsNeedRefresh;
+
+    internal (string Table, TableRecordKey Key, IReadOnlySet<string> Columns)? SelectedRecord
+    {
+        get
+        {
+            if (_currentResult is not { RecordTable: { } table, RecordKeys: { } keys, RecordColumns: { } columns })
+                return null;
+
+            var index = _experimentalGrid is { } grid
+                ? grid.SelectedIndex : (QueryResultsGrid.SelectedItem as ResultTableRow)?.SourceIndex ?? -1;
+            if (_experimentalGrid?.DisplayedRowOrder is { } order && (uint)index < (uint)order.Count)
+                index = order[index];
+            return (uint)index < (uint)keys.Count ? (table, keys[index], columns) : null;
+        }
+    }
+
     internal event EventHandler? NextPageRequested;
     internal event EventHandler? PreviousPageRequested;
     internal event EventHandler? StopPagingRequested;
@@ -74,6 +96,7 @@ public sealed partial class QueryResultsView : UserControl
                     : null, result.Blobs, result.HasUnavailableBlobs)
             : null);
         ClearResultsButton.Click += (_, _) => ClearRequested?.Invoke(this, EventArgs.Empty);
+        EditResultRecordButton.Click += (_, _) => EditRecordRequested?.Invoke(this, EventArgs.Empty);
         NextResultPageButton.Click += (_, _) => NextPageRequested?.Invoke(this, EventArgs.Empty);
         PreviousResultPageButton.Click += (_, _) => PreviousPageRequested?.Invoke(this, EventArgs.Empty);
         StopResultPagingButton.Click += (_, _) => StopPagingRequested?.Invoke(this, EventArgs.Empty);
@@ -139,6 +162,7 @@ public sealed partial class QueryResultsView : UserControl
             return current;
 
         var grid = new ExperimentalResultsGrid(T("QueryResults"), sortable: true);
+        AddRecordMenuActions(grid.RowMenu);
         grid.CopyRequested += CopyRow;
         grid.SelectionChanged += UpdateCopyAvailability;
         _experimentalGrid = grid;
@@ -148,7 +172,11 @@ public sealed partial class QueryResultsView : UserControl
 
     internal void Reset() => ShowStatus(Status.Ready, T("Ready"));
 
-    internal void ShowRunning() => ShowStatus(Status.Running, T("RunningQuery"));
+    internal void ShowRunning()
+    {
+        _recordRowsNeedRefresh = false;
+        ShowStatus(Status.Running, T("RunningQuery"));
+    }
 
     internal void ShowCancelling() => ShowStatus(Status.Running, T("CancellingQuery"));
 
@@ -403,12 +431,44 @@ public sealed partial class QueryResultsView : UserControl
                 CopyRow(result);
         };
         var menu = new ContextMenu { Items = { copy } };
-        menu.Opened += (_, _) =>
+        menu.Opening += (_, _) =>
         {
-            if (row.DataContext is ResultTableRow result)
-                QueryResultsGrid.SelectedItem = result;
+            QueryResultsGrid.SelectedItem = row.DataContext as ResultTableRow;
         };
+        AddRecordMenuActions(menu);
         row.ContextMenu = menu;
+    }
+
+    private void AddRecordMenuActions(ContextMenu menu)
+    {
+        var edit = new MenuItem { Header = T("TableEditRow") };
+        var delete = new MenuItem { Header = T("TableDeleteRow") };
+        menu.Items.Add(edit);
+        menu.Items.Add(delete);
+        TableRecordKey? openedKey = null;
+        SqlExecutionResult? openedResult = null;
+        menu.Opening += (_, _) =>
+        {
+            openedResult = _currentResult;
+            openedKey = CanChangeRecords ? SelectedRecord?.Key : null;
+            edit.IsVisible = delete.IsVisible = openedResult?.RecordKeys is not null;
+            edit.IsEnabled = delete.IsEnabled = openedKey is not null;
+            ToolTip.SetTip(edit, RecordActionHint(T("SqlResultEditRowHint")));
+            ToolTip.SetTip(delete, RecordActionHint(null));
+        };
+        edit.Click += (_, _) =>
+        {
+            if (IsSameRow())
+                EditRecordRequested?.Invoke(this, EventArgs.Empty);
+        };
+        delete.Click += (_, _) =>
+        {
+            if (IsSameRow())
+                DeleteRecordRequested?.Invoke(this, EventArgs.Empty);
+        };
+
+        bool IsSameRow() => CanChangeRecords && openedKey is not null &&
+            ReferenceEquals(openedResult, _currentResult) && ReferenceEquals(openedKey, SelectedRecord?.Key);
     }
 
     private void OnGridKeyDown(object? sender, KeyEventArgs e)
@@ -428,10 +488,37 @@ public sealed partial class QueryResultsView : UserControl
             CopyRow(row);
     }
 
-    private void UpdateCopyAvailability() =>
+    private void UpdateCopyAvailability()
+    {
         CopyResultRowButton.IsEnabled = _experimentalGrid is { } grid
-            ? grid.SelectedIndex >= 0
-            : QueryResultsGrid.SelectedItem is ResultTableRow;
+            ? grid.SelectedIndex >= 0 : QueryResultsGrid.SelectedItem is ResultTableRow;
+        EditResultRecordButton.IsVisible = _currentResult?.RecordKeys is not null;
+        EditResultRecordButton.IsEnabled = CanChangeRecords && SelectedRecord is not null;
+        ToolTip.SetTip(EditResultRecordButton, RecordActionHint(T("SqlResultEditRowHint")));
+    }
+
+    internal void SetEditingRecord(bool editing)
+    {
+        IsEditingRecord = editing;
+        UpdateCopyAvailability();
+    }
+
+    internal void SetRecordTransactionOpen(bool isOpen, bool invalidateRows = false)
+    {
+        _recordTransactionOpen = isOpen;
+        _recordRowsNeedRefresh |= invalidateRows;
+        UpdateCopyAvailability();
+    }
+
+    private string? RecordActionHint(string? normal) => _recordTransactionOpen
+        ? T("SqlResultFinishTransactionToEdit")
+        : _recordRowsNeedRefresh ? T("SqlResultRefreshAfterRollback") : normal;
+
+    internal bool ContainsRecordTable(string table) =>
+        _unfilteredResult?.RecordTable == table || (ScriptResultBox.ItemsSource is IEnumerable<ScriptQueryResult> results &&
+            results.Any(result => result.Result.RecordTable == table));
+
+    internal void ShowRecordChanged(string message) => ShowStatus(Status.Ready, message);
 
     private void CopyRow(ResultTableRow row) => CopyRow(row.Values);
 

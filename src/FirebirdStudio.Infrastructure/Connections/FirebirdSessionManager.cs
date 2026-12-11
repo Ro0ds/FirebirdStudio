@@ -295,6 +295,18 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             (connection, token) => connection.BrowseTablePageAsync(tableName, offset, pageSize, cursorValues, previous, showPage, token, filter),
             cancellationToken, cancelOnDisconnect: true);
 
+    public Task<TableRecord?> ReadTableRecordAsync(ConnectionSessionInfo session, string tableName, TableRecordKey key,
+        CancellationToken cancellationToken) =>
+        UseAuxiliaryConnectionAsync(session.ProfileId, session,
+            (connection, token) => connection.ReadTableRecordAsync(tableName, key, token),
+            cancellationToken, cancelOnDisconnect: true);
+
+    public Task<bool> UpdateTableRecordAsync(ConnectionSessionInfo session, string tableName, TableRecord original,
+        IReadOnlyDictionary<string, string?> changes, CancellationToken cancellationToken) =>
+        UseAuxiliaryConnectionAsync(session.ProfileId, session,
+            (connection, token) => connection.UpdateTableRecordAsync(tableName, original, changes, token),
+            cancellationToken, cancelOnDisconnect: true);
+
     private async Task<T> BrowseAsync<T>(Guid profileId, string offlineMessage,
         Func<IFirebirdProviderConnection, Task<T>> read, CancellationToken cancellationToken)
     {
@@ -460,6 +472,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         {
             var empty = new SqlExecutionResult([], [], -1, false, TimeSpan.Zero);
             SqlExecutionResult? last = null;
+            Exception? executionError = null;
             ISqlEditorTransaction? segment = null;
             try
             {
@@ -495,10 +508,22 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                 }
                 return last ?? empty;
             }
+            catch (Exception error)
+            {
+                executionError = error;
+                throw;
+            }
             finally
             {
                 if (segment is not null)
-                    await segment.DisposeAsync().ConfigureAwait(false);
+                {
+                    try { await segment.DisposeAsync().ConfigureAwait(false); }
+                    catch (Exception rollbackError) when (executionError is not null)
+                    {
+                        throw new AggregateException("The SQL script failed and its rollback also reported an error.",
+                            executionError, rollbackError);
+                    }
+                }
             }
         }
     }

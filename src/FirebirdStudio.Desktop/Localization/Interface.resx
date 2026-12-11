@@ -429,6 +429,8 @@
   <data name="SelectOneStatement" xml:space="preserve"><value>Selecione uma única instrução SQL. Execute cada instrução separadamente.</value></data>
   <data name="SelectTable" xml:space="preserve"><value>Tabela (selecione uma tabela)</value></data>
   <data name="SelectedMessageDetails" xml:space="preserve"><value>Detalhes da mensagem selecionada</value></data>
+  <data name="PrimaryDiagnostic" xml:space="preserve"><value>Erro principal</value></data>
+  <data name="FullException" xml:space="preserve"><value>Exceção completa</value></data>
   <data name="SelectedSqlFormatted" xml:space="preserve"><value>SQL selecionado formatado.</value></data>
   <data name="SelectedSqlPreview" xml:space="preserve"><value>Prévia do SQL da consulta selecionada</value></data>
   <data name="SelectionContrast" xml:space="preserve"><value>Contraste da seleção SQL {0:F2}:1</value></data>
@@ -715,4 +717,85 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="GridFilterOpLessOrEqual" xml:space="preserve"><value>Menor ou igual a</value></data>
   <data name="GridFilterOpIsNull" xml:space="preserve"><value>É NULL</value></data>
   <data name="GridFilterOpIsNotNull" xml:space="preserve"><value>Não é NULL</value></data>
+  <data name="TableEditRow" xml:space="preserve"><value>Editar registro…</value></data>
+  <data name="TableEditRowHint" xml:space="preserve"><value>Edite o registro selecionado em uma tabela com chave primária.</value></data>
+  <data name="TableEditRowTitle" xml:space="preserve"><value>Editar registro em {0}</value></data>
+  <data name="TableRecordSetNull" xml:space="preserve"><value>Definir {0} como NULL</value></data>
+  <data name="TableRecordNoEditableFields" xml:space="preserve"><value>Este registro não tem campos editáveis.</value></data>
+  <data name="TableRecordChanged" xml:space="preserve"><value>Este registro foi alterado ou excluído. Recarregue-o antes de tentar novamente.</value></data>
+  <data name="TableRecordSaved" xml:space="preserve"><value>Registro salvo.</value></data>
+  <data name="SqlResultEditRowHint" xml:space="preserve"><value>Editar o registro selecionado na tabela de origem.</value></data>
+  <data name="SqlResultRecordSaved" xml:space="preserve"><value>Registro salvo. Execute a consulta novamente para atualizar os resultados.</value></data>
+  <data name="TableRecordHex" xml:space="preserve"><value>Bytes em hexadecimal</value></data>
+  <data name="TableRecordBinaryBlob" xml:space="preserve"><value>BLOB (hexadecimal)</value></data>
+  <data name="EditTableDefinition" xml:space="preserve"><value>Alterar tabela…</value></data>
+  <data name="EditTableDefinitionHint" xml:space="preserve"><value>Informe comandos ALTER TABLE para {1} em {0} para alterar campos ou restrições.</value></data>
+  <data name="EditTableDefinitionInvalid" xml:space="preserve"><value>Informe um ou mais comandos ALTER TABLE para {0}.</value></data>
+  <data name="EditTableDefinitionConfirm" xml:space="preserve"><value>Aplicar {0} comando(s) de estrutura em {1} na conexão {2}? Excluir um campo apaga seus dados.</value></data>
+  <data name="TableDefinitionSaved" xml:space="preserve"><value>Estrutura da tabela atualizada.</value></data>
+  <data name="TableDefinitionChooseTemplate" xml:space="preserve"><value>Inserir modelo de alteração</value></data>
+  <data name="TableDefinitionAddColumn" xml:space="preserve"><value>Adicionar campo</value></data>
+  <data name="TableDefinitionRenameColumn" xml:space="preserve"><value>Renomear campo</value></data>
+  <data name="TableDefinitionChangeType" xml:space="preserve"><value>Alterar tipo do campo</value></data>
+  <data name="TableDefinitionSetDefault" xml:space="preserve"><value>Definir valor padrão</value></data>
+  <data name="TableDefinitionDropDefault" xml:space="preserve"><value>Remover valor padrão</value></data>
+  <data name="TableDefinitionSetNotNull" xml:space="preserve"><value>Tornar campo obrigatório</value></data>
+  <data name="TableDefinitionDropNotNull" xml:space="preserve"><value>Permitir NULL</value></data>
+  <data name="TableDefinitionDropColumn" xml:space="preserve"><value>Excluir campo</value></data>
+  <data name="TableDefinitionAddConstraint" xml:space="preserve"><value>Adicionar restrição</value></data>
+  <data name="TableDefinitionDropConstraint" xml:space="preserve"><value>Excluir restrição</value></data>
+  <data name="TableRecordSearchFields" xml:space="preserve"><value>Buscar campo por nome ou tipo</value></data>
+  <data name="TableRecordNoMatchingFields" xml:space="preserve"><value>Nenhum campo encontrado</value></data>
+  <data name="TableRecordRevert" xml:space="preserve"><value>Reverter alterações</value></data>
+  <data name="TableRecordOneChange" xml:space="preserve"><value>{0} campo alterado</value></data>
+  <data name="TableRecordChanges" xml:space="preserve"><value>{0} campos alterados</value></data>
+  <data name="TableDefinitionVisual" xml:space="preserve"><value>Visual</value></data>
+  <data name="TableDefinitionManual" xml:space="preserve"><value>Editor SQL</value></data>
+  <data name="TableDefinitionAction" xml:space="preserve"><value>Tipo de alteração</value></data>
+  <data name="TableDefinitionQueueChange" xml:space="preserve"><value>Adicionar alteração</value></data>
+  <data name="TableDefinitionPendingSql" xml:space="preserve"><value>SQL a aplicar</value></data>
+  <data name="TableDefinitionNoChanges" xml:space="preserve"><value>As alterações adicionadas aparecerão aqui.</value></data>
+  <data name="TableDefinitionColumnName" xml:space="preserve"><value>Nome do campo</value></data>
+  <data name="TableDefinitionNewName" xml:space="preserve"><value>Novo nome do campo</value></data>
+  <data name="TableDefinitionDefaultExpression" xml:space="preserve"><value>Valor padrão ou expressão SQL</value></data>
+  <data name="TableDefinitionConstraintName" xml:space="preserve"><value>Nome da restrição</value></data>
+  <data name="TableDefinitionConstraintType" xml:space="preserve"><value>Tipo de restrição</value></data>
+  <data name="TableDefinitionReferenceTable" xml:space="preserve"><value>Tabela referenciada</value></data>
+  <data name="TableDefinitionReferenceColumns" xml:space="preserve"><value>Campos referenciados, na ordem da chave (separados por vírgulas)</value></data>
+  <data name="TableDefinitionCheckExpression" xml:space="preserve"><value>Expressão de validação</value></data>
+  <data name="TableDefinitionDataType" xml:space="preserve"><value>Tipo de dados</value></data>
+  <data name="TableDefinitionLength" xml:space="preserve"><value>Comprimento</value></data>
+  <data name="TableDefinitionPrecision" xml:space="preserve"><value>Precisão</value></data>
+  <data name="TableDefinitionScale" xml:space="preserve"><value>Escala</value></data>
+  <data name="TableDefinitionColumnOrder" xml:space="preserve"><value>Os campos selecionados são usados na ordem exibida.</value></data>
+  <data name="TableEditField" xml:space="preserve"><value>Editar campo…</value></data>
+  <data name="TableDeleteRow" xml:space="preserve"><value>Excluir registro…</value></data>
+  <data name="TableRecordDeleted" xml:space="preserve"><value>Registro excluído.</value></data>
+  <data name="SqlResultRecordDeleted" xml:space="preserve"><value>Registro excluído. Execute a consulta novamente para atualizar os resultados.</value></data>
+  <data name="SqlResultFinishTransactionToEdit" xml:space="preserve"><value>Confirme ou reverta a transação manual antes de alterar os registros do resultado.</value></data>
+  <data name="SqlResultRefreshAfterRollback" xml:space="preserve"><value>Execute a consulta novamente após reverter alterações para editar ou excluir seus registros.</value></data>
+  <data name="TableStageDeletion" xml:space="preserve"><value>Preparar exclusão</value></data>
+  <data name="TableCommitDeletion" xml:space="preserve"><value>Confirmar exclusão</value></data>
+  <data name="TableDeleteRecordKey" xml:space="preserve"><value>Chave primária: {0}</value></data>
+  <data name="TableDeletePendingApproval" xml:space="preserve"><value>Exclusão pendente de aprovação</value></data>
+  <data name="TableDeleteBannerDetails" xml:space="preserve"><value>{0} · {1} · {2}</value></data>
+  <data name="TableDeleteResolvePending" xml:space="preserve"><value>Confirme ou reverta a exclusão pendente primeiro.</value></data>
+  <data name="TableDeleteRolledBack" xml:space="preserve"><value>Exclusão revertida.</value></data>
+  <data name="TableDeleteRecordReview" xml:space="preserve"><value>Prepare este registro para exclusão. Você pode confirmar ou reverter na janela principal.</value></data>
+  <data name="TableDropColumnContext" xml:space="preserve"><value>Excluir campo…</value></data>
+  <data name="TableStageColumnDrop" xml:space="preserve"><value>Preparar exclusão de campo</value></data>
+  <data name="TableDropColumnsTarget" xml:space="preserve"><value>Campos: {0}</value></data>
+  <data name="TableDropColumnReview" xml:space="preserve"><value>Excluir estes campos remove seus dados permanentemente. Revise o SQL e aplique pela janela principal quando estiver pronto.</value></data>
+  <data name="TableDropPendingApproval" xml:space="preserve"><value>Exclusão de campo pendente de aprovação</value></data>
+  <data name="TableDropBannerDetails" xml:space="preserve"><value>{0} · {1} · Campos: {2}</value></data>
+  <data name="TableApplySchemaChange" xml:space="preserve"><value>Aplicar alteração de estrutura</value></data>
+  <data name="TableDropDiscard" xml:space="preserve"><value>Descartar</value></data>
+  <data name="TableDropDiscarded" xml:space="preserve"><value>Exclusão de campo pendente descartada.</value></data>
+  <data name="TableDropConnectionChanged" xml:space="preserve"><value>A conexão original não está mais ativa. Reabra a tabela para preparar esta alteração.</value></data>
+  <data name="TableDropWaitForData" xml:space="preserve"><value>Aguarde a operação da tabela terminar antes de aplicar a alteração de estrutura.</value></data>
+  <data name="TableDropResultsRefresh" xml:space="preserve"><value>A tabela foi alterada. Execute a consulta novamente para atualizar os resultados.</value></data>
+  <data name="TableResolvePendingDeletion" xml:space="preserve"><value>Resolva a exclusão pendente antes de preparar outra.</value></data>
+  <data name="TableDropDefinitionChanged" xml:space="preserve"><value>A estrutura da tabela mudou. Revise a tabela e prepare a alteração novamente.</value></data>
+  <data name="TableDropFailedStatement" xml:space="preserve"><value>Falha no SQL da linha {0}&#10;{1}</value></data>
+  <data name="TableDeleteRollbackFailed" xml:space="preserve"><value>A exclusão falhou e a reversão da transação também retornou um erro.</value></data>
 </root>

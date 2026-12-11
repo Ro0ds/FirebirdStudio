@@ -7,7 +7,11 @@
               <Grid RowDefinitions="Auto,*">
                 <Border Padding="8" BorderThickness="0,0,0,1"
                         BorderBrush="{DynamicResource StudioDividerBrush}">
-                  <TextBlock x:Name="TableDetailsTitle" Text="{loc:StudioText TableDetails}" Classes="section-title" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock x:Name="TableDetailsTitle" Text="{loc:StudioText TableDetails}" Classes="section-title" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" x:Name="EditTableDefinitionButton" Classes="action compact"
+                            Content="{loc:StudioText EditTableDefinition}" IsVisible="False" />
+                  </Grid>
                 </Border>
                 <TabControl Grid.Row="1">
                   <TabItem Header="{loc:StudioText Fields}">
@@ -36,11 +40,13 @@
                           <Button Classes="action compact" Content="{loc:StudioText Previous}" x:Name="PreviousTableDataPageButton" IsEnabled="False" />
                           <Button Classes="action compact" Content="{loc:StudioText Next}" x:Name="NextTableDataPageButton" IsEnabled="False" />
                           <Button Classes="action compact" Content="{loc:StudioText ResultExportPage}" x:Name="ExportTablePageButton" IsEnabled="False" />
+                          <Button Classes="action compact" Content="{loc:StudioText TableEditRow}" x:Name="EditTableRowButton" IsEnabled="False"
+                                  ToolTip.Tip="{loc:StudioText TableEditRowHint}" />
                           <TextBlock x:Name="TableDataPageStatus" Text="{loc:StudioText NoRowsLoaded}" VerticalAlignment="Center" />
                         </StackPanel>
                       </Border>
                       <Grid Grid.Row="2" x:Name="TableDataGridHost">
-                        <TableView x:CompileBindings="False" x:Name="TableDataGrid" CanUserResizeColumns="True" />
+                        <TableView x:CompileBindings="False" x:Name="TableDataGrid" SelectionMode="Single" CanUserResizeColumns="True" />
                       </Grid>
                     </Grid>
                   </TabItem>

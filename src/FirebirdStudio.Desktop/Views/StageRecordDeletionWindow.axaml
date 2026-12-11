@@ -1,0 +1,37 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:FirebirdStudio.Desktop.Services"
+        x:Class="FirebirdStudio.Desktop.Views.StageRecordDeletionWindow"
+        Title="{loc:StudioText TableDeleteRow}" Width="510" SizeToContent="Height"
+        CanResize="False" WindowStartupLocation="CenterOwner">
+  <Grid Margin="20" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="14">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+      <Border Width="34" Height="34" CornerRadius="5" BorderThickness="1"
+              BorderBrush="{DynamicResource StudioErrorBrush}" VerticalAlignment="Top">
+        <PathIcon Classes="action-icon" Data="{StaticResource ActionClearIcon}"
+                  Foreground="{DynamicResource StudioErrorBrush}" HorizontalAlignment="Center" />
+      </Border>
+      <StackPanel Grid.Column="1" Spacing="5">
+        <TextBlock x:Name="StageHeading" Text="{loc:StudioText TableStageDeletion}" Classes="section-title" />
+        <TextBlock x:Name="StageInstructions" Text="{loc:StudioText TableDeleteRecordReview}" Classes="secondary" TextWrapping="Wrap" />
+      </StackPanel>
+    </Grid>
+    <Border Grid.Row="1" Padding="12" CornerRadius="5" BorderThickness="1"
+            Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioDividerBrush}">
+      <StackPanel Spacing="5">
+        <TextBlock x:Name="TargetTable" Classes="panel-title" TextWrapping="Wrap" />
+        <TextBlock x:Name="TargetConnection" Classes="secondary" TextWrapping="Wrap" />
+        <SelectableTextBlock x:Name="TargetKey" Classes="secondary" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+    <TextBox Grid.Row="2" x:Name="SchemaSqlPreview" IsVisible="False" IsReadOnly="True" AcceptsReturn="True" Height="100"
+             FontFamily="{StaticResource StudioMonospaceFont}" TextWrapping="Wrap"
+             AutomationProperties.Name="{loc:StudioText TableDefinitionPendingSql}" />
+    <TextBlock Grid.Row="3" x:Name="StageError" IsVisible="False" Classes="error" TextWrapping="Wrap" />
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="{loc:StudioText Cancel}" Classes="action" IsCancel="True" />
+      <Button x:Name="StageButton" Content="{loc:StudioText TableStageDeletion}" Classes="action"
+              Foreground="{DynamicResource StudioErrorBrush}" BorderBrush="{DynamicResource StudioErrorBrush}" />
+    </StackPanel>
+  </Grid>
+</Window>

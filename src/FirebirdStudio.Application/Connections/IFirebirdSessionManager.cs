@@ -27,6 +27,9 @@ public sealed record SqlExecutionResult(
     public IReadOnlyList<IReadOnlyList<IComparable?>>? SortValues { get; init; }
     public string? ExecutionPlan { get; init; }
     public IReadOnlyDictionary<(int Row, int Column), BlobCell>? Blobs { get; init; }
+    public string? RecordTable { get; init; }
+    public IReadOnlySet<string>? RecordColumns { get; init; }
+    public IReadOnlyList<TableRecordKey>? RecordKeys { get; init; }
     public bool HasUnavailableBlobs { get; init; }
 }
 
@@ -39,6 +42,7 @@ public interface ISqlEditorTransaction : IAsyncDisposable
     Task<SqlExecutionResult> ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, CancellationToken cancellationToken);
     Task<SqlExecutionResult> ReadPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
         Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage, CancellationToken cancellationToken);
+    Task<bool> StageTableRecordDeletionAsync(string tableName, TableRecord original, CancellationToken cancellationToken);
     Task FinishAsync(bool commit);
 }
 
@@ -110,6 +114,12 @@ public interface IFirebirdSessionManager
     Task BrowseTablePageAsync(Guid profileId, string tableName, int offset, int pageSize,
         IReadOnlyList<object?>? cursorValues, bool previous,
         Func<DatabaseTableDataPage, CancellationToken, Task> showPage, CancellationToken cancellationToken, GridFilter? filter = null);
+
+    Task<TableRecord?> ReadTableRecordAsync(ConnectionSessionInfo session, string tableName, TableRecordKey key,
+        CancellationToken cancellationToken);
+
+    Task<bool> UpdateTableRecordAsync(ConnectionSessionInfo session, string tableName, TableRecord original,
+        IReadOnlyDictionary<string, string?> changes, CancellationToken cancellationToken);
 
     Task<SqlExecutionResult> ReadSqlPagesAsync(
         ConnectionSessionInfo session, string sql, IReadOnlyDictionary<string, object?>? parameters,

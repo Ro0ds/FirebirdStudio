@@ -431,6 +431,8 @@
   <data name="SelectOneStatement" xml:space="preserve"><value>Select exactly one SQL statement to execute. Multiple statements must be executed separately.</value></data>
   <data name="SelectTable" xml:space="preserve"><value>Table: (select a table)</value></data>
   <data name="SelectedMessageDetails" xml:space="preserve"><value>Selected message details</value></data>
+  <data name="PrimaryDiagnostic" xml:space="preserve"><value>Primary error</value></data>
+  <data name="FullException" xml:space="preserve"><value>Full exception</value></data>
   <data name="SelectedSqlFormatted" xml:space="preserve"><value>Selected SQL formatted.</value></data>
   <data name="SelectedSqlPreview" xml:space="preserve"><value>Selected query SQL preview</value></data>
   <data name="SelectionContrast" xml:space="preserve"><value>SQL selection contrast {0:F2}:1</value></data>
@@ -713,4 +715,85 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="GridFilterOpLessOrEqual" xml:space="preserve"><value>Less than or equal to</value></data>
   <data name="GridFilterOpIsNull" xml:space="preserve"><value>Is NULL</value></data>
   <data name="GridFilterOpIsNotNull" xml:space="preserve"><value>Is not NULL</value></data>
+  <data name="TableEditRow" xml:space="preserve"><value>Edit row…</value></data>
+  <data name="TableEditRowHint" xml:space="preserve"><value>Edit the selected row in a table with a primary key.</value></data>
+  <data name="TableEditRowTitle" xml:space="preserve"><value>Edit row in {0}</value></data>
+  <data name="TableRecordSetNull" xml:space="preserve"><value>Set {0} to NULL</value></data>
+  <data name="TableRecordNoEditableFields" xml:space="preserve"><value>This row has no editable fields.</value></data>
+  <data name="TableRecordChanged" xml:space="preserve"><value>This row was changed or deleted. Reload it before trying again.</value></data>
+  <data name="TableRecordSaved" xml:space="preserve"><value>Row saved.</value></data>
+  <data name="SqlResultEditRowHint" xml:space="preserve"><value>Edit the selected row in its source table.</value></data>
+  <data name="SqlResultRecordSaved" xml:space="preserve"><value>Row saved. Run the query again to refresh its results.</value></data>
+  <data name="TableRecordHex" xml:space="preserve"><value>Hexadecimal bytes</value></data>
+  <data name="TableRecordBinaryBlob" xml:space="preserve"><value>BLOB (hexadecimal)</value></data>
+  <data name="EditTableDefinition" xml:space="preserve"><value>Alter table…</value></data>
+  <data name="EditTableDefinitionHint" xml:space="preserve"><value>Enter ALTER TABLE statements for {1} on {0} to change columns or constraints.</value></data>
+  <data name="EditTableDefinitionInvalid" xml:space="preserve"><value>Enter one or more ALTER TABLE statements for {0}.</value></data>
+  <data name="EditTableDefinitionConfirm" xml:space="preserve"><value>Apply {0} schema statement(s) to {1} on {2}? Dropping a column deletes its data.</value></data>
+  <data name="TableDefinitionSaved" xml:space="preserve"><value>Table definition updated.</value></data>
+  <data name="TableDefinitionChooseTemplate" xml:space="preserve"><value>Insert a change template</value></data>
+  <data name="TableDefinitionAddColumn" xml:space="preserve"><value>Add column</value></data>
+  <data name="TableDefinitionRenameColumn" xml:space="preserve"><value>Rename column</value></data>
+  <data name="TableDefinitionChangeType" xml:space="preserve"><value>Change column type</value></data>
+  <data name="TableDefinitionSetDefault" xml:space="preserve"><value>Set default</value></data>
+  <data name="TableDefinitionDropDefault" xml:space="preserve"><value>Drop default</value></data>
+  <data name="TableDefinitionSetNotNull" xml:space="preserve"><value>Make column required</value></data>
+  <data name="TableDefinitionDropNotNull" xml:space="preserve"><value>Allow NULL</value></data>
+  <data name="TableDefinitionDropColumn" xml:space="preserve"><value>Drop column</value></data>
+  <data name="TableDefinitionAddConstraint" xml:space="preserve"><value>Add constraint</value></data>
+  <data name="TableDefinitionDropConstraint" xml:space="preserve"><value>Drop constraint</value></data>
+  <data name="TableRecordSearchFields" xml:space="preserve"><value>Find a field by name or type</value></data>
+  <data name="TableRecordNoMatchingFields" xml:space="preserve"><value>No matching fields</value></data>
+  <data name="TableRecordRevert" xml:space="preserve"><value>Revert changes</value></data>
+  <data name="TableRecordOneChange" xml:space="preserve"><value>{0} field changed</value></data>
+  <data name="TableRecordChanges" xml:space="preserve"><value>{0} fields changed</value></data>
+  <data name="TableDefinitionVisual" xml:space="preserve"><value>Visual</value></data>
+  <data name="TableDefinitionManual" xml:space="preserve"><value>SQL editor</value></data>
+  <data name="TableDefinitionAction" xml:space="preserve"><value>Change type</value></data>
+  <data name="TableDefinitionQueueChange" xml:space="preserve"><value>Add change</value></data>
+  <data name="TableDefinitionPendingSql" xml:space="preserve"><value>SQL to apply</value></data>
+  <data name="TableDefinitionNoChanges" xml:space="preserve"><value>Added changes will appear here.</value></data>
+  <data name="TableDefinitionColumnName" xml:space="preserve"><value>Column name</value></data>
+  <data name="TableDefinitionNewName" xml:space="preserve"><value>New column name</value></data>
+  <data name="TableDefinitionDefaultExpression" xml:space="preserve"><value>Default value or SQL expression</value></data>
+  <data name="TableDefinitionConstraintName" xml:space="preserve"><value>Constraint name</value></data>
+  <data name="TableDefinitionConstraintType" xml:space="preserve"><value>Constraint type</value></data>
+  <data name="TableDefinitionReferenceTable" xml:space="preserve"><value>Referenced table</value></data>
+  <data name="TableDefinitionReferenceColumns" xml:space="preserve"><value>Referenced columns, in key order (comma-separated)</value></data>
+  <data name="TableDefinitionCheckExpression" xml:space="preserve"><value>Check expression</value></data>
+  <data name="TableDefinitionDataType" xml:space="preserve"><value>Data type</value></data>
+  <data name="TableDefinitionLength" xml:space="preserve"><value>Length</value></data>
+  <data name="TableDefinitionPrecision" xml:space="preserve"><value>Precision</value></data>
+  <data name="TableDefinitionScale" xml:space="preserve"><value>Scale</value></data>
+  <data name="TableDefinitionColumnOrder" xml:space="preserve"><value>Selected columns are used in the order shown.</value></data>
+  <data name="TableEditField" xml:space="preserve"><value>Edit field…</value></data>
+  <data name="TableDeleteRow" xml:space="preserve"><value>Delete row…</value></data>
+  <data name="TableRecordDeleted" xml:space="preserve"><value>Row deleted.</value></data>
+  <data name="SqlResultRecordDeleted" xml:space="preserve"><value>Row deleted. Run the query again to refresh its results.</value></data>
+  <data name="SqlResultFinishTransactionToEdit" xml:space="preserve"><value>Commit or roll back the manual transaction before changing result rows.</value></data>
+  <data name="SqlResultRefreshAfterRollback" xml:space="preserve"><value>Run the query again after rolling back changes to edit or delete its rows.</value></data>
+  <data name="TableStageDeletion" xml:space="preserve"><value>Stage deletion</value></data>
+  <data name="TableCommitDeletion" xml:space="preserve"><value>Commit deletion</value></data>
+  <data name="TableDeleteRecordKey" xml:space="preserve"><value>Primary key: {0}</value></data>
+  <data name="TableDeletePendingApproval" xml:space="preserve"><value>Deletion pending approval</value></data>
+  <data name="TableDeleteBannerDetails" xml:space="preserve"><value>{0} · {1} · {2}</value></data>
+  <data name="TableDeleteResolvePending" xml:space="preserve"><value>Commit or roll back the pending deletion first.</value></data>
+  <data name="TableDeleteRolledBack" xml:space="preserve"><value>Deletion rolled back.</value></data>
+  <data name="TableDeleteRecordReview" xml:space="preserve"><value>Stage this row for deletion. You can commit or roll back from the main window.</value></data>
+  <data name="TableDropColumnContext" xml:space="preserve"><value>Drop column…</value></data>
+  <data name="TableStageColumnDrop" xml:space="preserve"><value>Stage column drop</value></data>
+  <data name="TableDropColumnsTarget" xml:space="preserve"><value>Columns: {0}</value></data>
+  <data name="TableDropColumnReview" xml:space="preserve"><value>Dropping these columns permanently removes their data. Review the SQL, then apply it from the main window when ready.</value></data>
+  <data name="TableDropPendingApproval" xml:space="preserve"><value>Column drop pending approval</value></data>
+  <data name="TableDropBannerDetails" xml:space="preserve"><value>{0} · {1} · Columns: {2}</value></data>
+  <data name="TableApplySchemaChange" xml:space="preserve"><value>Apply schema change</value></data>
+  <data name="TableDropDiscard" xml:space="preserve"><value>Discard</value></data>
+  <data name="TableDropDiscarded" xml:space="preserve"><value>Pending column drop discarded.</value></data>
+  <data name="TableDropConnectionChanged" xml:space="preserve"><value>The original connection is no longer active. Reopen the table to stage this change.</value></data>
+  <data name="TableDropWaitForData" xml:space="preserve"><value>Wait for the table operation to finish before applying its schema change.</value></data>
+  <data name="TableDropResultsRefresh" xml:space="preserve"><value>Table changed. Run the query again to refresh its results.</value></data>
+  <data name="TableResolvePendingDeletion" xml:space="preserve"><value>Resolve the pending deletion before staging another one.</value></data>
+  <data name="TableDropDefinitionChanged" xml:space="preserve"><value>The table definition changed. Review the table and stage the change again.</value></data>
+  <data name="TableDropFailedStatement" xml:space="preserve"><value>Failed SQL on line {0}&#10;{1}</value></data>
+  <data name="TableDeleteRollbackFailed" xml:space="preserve"><value>The deletion failed and its rollback also reported an error.</value></data>
 </root>

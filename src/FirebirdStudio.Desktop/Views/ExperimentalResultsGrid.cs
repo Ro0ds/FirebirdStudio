@@ -37,6 +37,7 @@ internal sealed class ExperimentalResultsGrid : Grid
         Children.Add(_horizontal);
     }
 
+    public ContextMenu RowMenu => _surface.ContextMenu!;
     public event Action? SelectionChanged;
     public event Action<IReadOnlyList<string>>? CopyRequested;
 
@@ -352,6 +353,8 @@ internal sealed class ExperimentalResultsGrid : Grid
                     await BlobViewer.ShowAsync(this, blob);
                 }
             }
+            else if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+                Select(-1);
         }
         protected override void OnPointerMoved(PointerEventArgs e)
         {

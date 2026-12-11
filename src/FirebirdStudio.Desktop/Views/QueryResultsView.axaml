@@ -55,12 +55,14 @@
       </Grid>
     </Border>
     <Grid Grid.Row="2" x:Name="ResultFilterBar" Margin="8,4" IsVisible="False"
-          ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+          ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
       <TextBox x:Name="ResultFilterSearchBox" MaxLength="512" Watermark="{loc:StudioText ResultFilterSearch}"
                AutomationProperties.Name="{loc:StudioText ResultFilterSearch}" />
       <Button Grid.Column="1" x:Name="AdvancedResultFilterButton" Classes="action compact" Content="{loc:StudioText AdvancedGridFilter}" />
       <Button Grid.Column="2" x:Name="ClearResultFilterButton" Classes="action compact" Content="{loc:StudioText GridFilterClear}" IsEnabled="False" />
-      <TextBlock Grid.Column="3" x:Name="ResultFilterStatus" Classes="secondary" VerticalAlignment="Center" />
+      <Button Grid.Column="3" x:Name="EditResultRecordButton" Classes="action compact" Content="{loc:StudioText TableEditRow}"
+              IsVisible="False" IsEnabled="False" ToolTip.Tip="{loc:StudioText SqlResultEditRowHint}" />
+      <TextBlock Grid.Column="4" x:Name="ResultFilterStatus" Classes="secondary" VerticalAlignment="Center" />
     </Grid>
     <Grid Grid.Row="3" x:Name="ResultsGridHost" Background="{DynamicResource StudioSurfaceBrush}">
       <TableView x:Name="QueryResultsGrid" x:CompileBindings="False" SelectionMode="Single" CanUserResizeColumns="True"

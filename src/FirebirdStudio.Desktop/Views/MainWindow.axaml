@@ -265,16 +265,40 @@
       </DockPanel>
     </Border>
 
-    <Border Grid.Row="1" x:Name="MigrationWarning" IsVisible="False" Padding="10,6"
-            Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioAccentBrush}"
-            BorderThickness="0,0,0,2">
-      <DockPanel LastChildFill="True">
-        <Button DockPanel.Dock="Right" x:Name="ShowMigrationButton" Classes="action compact"
-                Content="{loc:StudioText SchemaShowMigration}" />
-        <TextBlock x:Name="MigrationWarningText" Classes="information" VerticalAlignment="Center"
-                   TextWrapping="Wrap" Margin="0,0,10,0" />
-      </DockPanel>
-    </Border>
+    <StackPanel Grid.Row="1">
+      <Border x:Name="MigrationWarning" IsVisible="False" Padding="10,6"
+              Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioAccentBrush}"
+              BorderThickness="0,0,0,2">
+        <DockPanel LastChildFill="True">
+          <Button DockPanel.Dock="Right" x:Name="ShowMigrationButton" Classes="action compact"
+                  Content="{loc:StudioText SchemaShowMigration}" />
+          <TextBlock x:Name="MigrationWarningText" Classes="information" VerticalAlignment="Center"
+                     TextWrapping="Wrap" Margin="0,0,10,0" />
+        </DockPanel>
+      </Border>
+      <Border x:Name="PendingDeletionBanner" IsVisible="False" BorderThickness="0,0,0,2"
+              Background="{DynamicResource StudioSurfaceBrush}" BorderBrush="{DynamicResource StudioErrorBrush}">
+        <Grid>
+          <Border Background="{DynamicResource StudioErrorBrush}" Opacity="0.08" IsHitTestVisible="False" />
+          <Grid Margin="12,8" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <PathIcon Classes="action-icon" Data="{StaticResource ActionClearIcon}"
+                      Foreground="{DynamicResource StudioErrorBrush}" />
+            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+              <TextBlock x:Name="PendingDeletionHeading" Text="{loc:StudioText TableDeletePendingApproval}" Classes="panel-title error" />
+              <TextBlock x:Name="PendingDeletionDetails" Classes="secondary" TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding $self.Text}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button x:Name="RollbackPendingDeletionButton" Classes="action compact"
+                      Content="{loc:StudioText RollbackTransaction}" Click="OnRollbackPendingDeletion" />
+              <Button x:Name="CommitPendingDeletionButton" Classes="action compact"
+                      Content="{loc:StudioText TableCommitDeletion}" Click="OnCommitPendingDeletion"
+                      Foreground="{DynamicResource StudioErrorBrush}" BorderBrush="{DynamicResource StudioErrorBrush}" />
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </Border>
+    </StackPanel>
     <Grid Grid.Row="2">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="290" MinWidth="270" />

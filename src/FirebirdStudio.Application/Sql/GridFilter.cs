@@ -24,6 +24,7 @@ public sealed record GridFilter(string Search, IReadOnlyList<GridFilterRule> Rul
             return source;
 
         var rows = new List<IReadOnlyList<string>>();
+        List<TableRecordKey>? recordKeys = source.RecordKeys is null ? null : [];
         List<IReadOnlyList<IComparable?>>? sortValues = source.SortValues is null ? null : [];
         Dictionary<(int Row, int Column), BlobCell>? blobs = source.Blobs is null ? null : [];
         var rowMap = blobs is null ? null : new Dictionary<int, int>();
@@ -39,6 +40,8 @@ public sealed record GridFilter(string Search, IReadOnlyList<GridFilterRule> Rul
 
             rowMap?.Add(rowIndex, rows.Count);
             rows.Add(row);
+            if (source.RecordKeys is not null)
+                recordKeys!.Add(source.RecordKeys[rowIndex]);
             if (comparable is not null)
                 sortValues!.Add(comparable);
 
@@ -66,7 +69,7 @@ public sealed record GridFilter(string Search, IReadOnlyList<GridFilterRule> Rul
                 if (rowMap!.TryGetValue(cell.Key.Row, out var newIndex))
                     blobs![(newIndex, cell.Key.Column)] = cell.Value;
 
-        return source with { Rows = rows, SortValues = sortValues, Blobs = blobs };
+        return source with { Rows = rows, SortValues = sortValues, Blobs = blobs, RecordKeys = recordKeys };
     }
 
     private static bool Compare(GridFilterRule rule, string display, IComparable? value)
