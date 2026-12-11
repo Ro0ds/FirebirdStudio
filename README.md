@@ -4,7 +4,7 @@ A cross-platform, open-source Firebird database IDE foundation for Windows, Linu
 
 > **Project status: functional early-development release.** Connection management, metadata exploration, SQL editing/execution, query history, editor recovery, and staged connection diagnostics are implemented. It is not yet a complete IBExpert replacement.
 
-The current stable release is **Firebird Studio 0.3.0**. It ships portable Windows x64 packages with and without the .NET runtime. [Download v0.3.0](https://github.com/Ro0ds/FirebirdStudio/releases/tag/v0.3.0) · [Product roadmap](docs/ROADMAP.md)
+The current stable release is **Firebird Studio 0.3.0**. It ships portable Windows x64 packages with and without the .NET runtime and a self-contained Linux x64 archive. [Download v0.3.0](https://github.com/Ro0ds/FirebirdStudio/releases/tag/v0.3.0) · [Product roadmap](docs/ROADMAP.md)
 
 ## Technology
 
@@ -20,7 +20,7 @@ The current stable release is **Firebird Studio 0.3.0**. It ships portable Windo
 
 - Create, edit, list, and delete local connection profiles.
 - Create a database on the Firebird instance behind the active connection and optionally save a profile for the new database.
-- On Windows x64, create or open a local database with Firebird 2.5, 3.0, 4.0, or 5.0. The default downloads the selected embedded engine as needed. To prepare all four engines, choose **File → Settings → Embedded Firebird → Download all engines**.
+- On Windows x64, create or open a local database with Firebird 2.5, 3.0, 4.0, or 5.0. The default downloads the selected embedded engine as needed. To prepare all four engines, choose **File → Settings → Connections → Embedded Firebird → Download all engines**.
 - Register remote TCP/IP and embedded connection profiles, including a local alias, server/port, database path or server-side alias, user, role, character set, SQL dialect, and client library path for embedded mode.
 - Configure provider-level packet size, fetch size, database cache pages, pooling limits/lifetime, compression, database-trigger suppression, and garbage-collection behavior.
 - Validate connection mode requirements and advanced option ranges, including the provider restriction against combining trigger suppression with pooling.
@@ -29,9 +29,12 @@ The current stable release is **Firebird Studio 0.3.0**. It ships portable Windo
 - Diagnose Firebird connections in stages: profile validation, DNS resolution, TCP reachability, and provider handshake/authentication, with elapsed times and detailed failure information.
 - Connect and disconnect long-lived Firebird sessions from the desktop connection list. Choose a detailed or minimal connection list and a light or dark theme. These preferences are saved locally.
 - In **File → Settings**, customize the execution shortcut, pick accent and SQL selection colors, or choose English or Brazilian Portuguese. The language change applies after restart.
-- Run SQL with typed named parameters. Format the selection or active document with `Ctrl+Shift+F`.
-- Sort results by clicking a column heading, jump to the first or last row, and copy a row from its context menu.
-- Automatically switch to Messages when an application/database error occurs, show an immediate footer notification, and retain detailed exception information, including stack traces and inner exceptions.
+- Run SQL with typed named parameters, execute scripts with multiple result sets, and queue script files with success prerequisites. Use automatic or manual transactions and view an execution plan when the provider supplies one.
+- Save bookmarks and reusable snippets, use slash completion, and format SQL with `Ctrl+Shift+F`. Set a custom formatter layout in **File → Settings → SQL Editor**.
+- Page through query results, sort and filter the current page, and export it to CSV, XLSX, XLS, or tab-separated text. Double-click a BLOB to load its preview. Table filters run before paging.
+- Edit rows from eligible tables and SQL results. Use the visual designer or SQL to change table definitions. Approve staged row deletions and column drops explicitly.
+- Compare schemas across two active connections, inspect source and target differences, and preview or apply migration SQL for supported objects.
+- Open Messages on errors. The primary diagnostic is highlighted, and **Full exception** reveals the SQL context and stack trace when available.
 - Maintain a timestamped Messages history, newest first, with severity labels and icons, short summaries, and copyable details.
 - Save open SQL tabs, titles, contents, and the active tab 700 ms after typing stops or immediately with `Ctrl+S`. The workspace is restored after normal exit or unexpected shutdown. Tabs can be renamed or closed from their context menu.
 - Switch from Messages to Results after successful SQL execution when Messages is currently selected.
@@ -43,10 +46,10 @@ The current stable release is **Firebird Studio 0.3.0**. It ships portable Windo
 ## Explicitly not implemented yet
 
 - Native credential-store integration is provisional and still requires platform-specific integration tests.
-- IBExpert-specific UI/metadata options (object-name capitalization, metadata cache, SQL plan display, startup auto-connect, idle disconnect, backup defaults, and pre/post-connect scripts); these belong to later feature areas, not the provider's connection string.
+- Additional connection and metadata preferences such as object-name capitalization, startup auto-connect, idle disconnect, and pre/post-connect scripts.
 - Legacy NetBEUI/SPX transports and trusted authentication; neither is exposed until support is verified for the cross-platform provider targets.
-- Multi-statement SQL scripts, editable result grids, data editing, schema/data comparison, backup/restore, monitoring, and import/export.
-- Release packages for Linux and macOS.
+- Data comparison and synchronization, data import, backup and restore, and database monitoring.
+- macOS release packages.
 
 The `ISecureCredentialStore` abstraction is implemented by an Infrastructure adapter backed by Latchkey. The adapter uses only the native OS credential backend and does not configure a plaintext fallback. Latchkey is a provisional early-stage dependency until Windows, macOS, and Linux native integration tests pass.
 
@@ -70,7 +73,7 @@ The connection profile editor can be used without a Firebird server. The connect
 
 ## Platform notes
 
-Windows x64 is the current published release target. See the [Linux portable package guide](docs/releasing/LINUX.md) for Fedora test builds, the [platform support policy](docs/architecture/PLATFORM-SUPPORT.md) for validation scope, and the [Windows packaging guide](docs/releasing/WINDOWS.md) for release instructions.
+Windows x64 and Linux x64 are the current published release targets. See the [Linux portable package guide](docs/releasing/LINUX.md) for prerequisites, the [platform support policy](docs/architecture/PLATFORM-SUPPORT.md) for validation scope, and the [Windows packaging guide](docs/releasing/WINDOWS.md) for release instructions.
 
 ## Security notes
 
@@ -80,9 +83,9 @@ Windows x64 is the current published release target. See the [Linux portable pac
 - The Firebird provider receives a connection string containing the password in process memory; this is currently unavoidable with the provider API used here. Clearing the UI field does not guarantee zeroization of immutable managed strings.
 - If the OS credential facility is unavailable, password saving fails closed; manual one-session connection remains available without writing a plaintext fallback.
 - The persistent SQL editor workspace writes open editor tabs to local application data 700 ms after typing stops or immediately on `Ctrl+S`. It is retained across normal application exits and unexpected shutdowns. Like query history, it contains SQL text; avoid embedding secrets in SQL statements.
-- SQL execution runs one statement at a time. Each execution uses a transaction that is committed on success and rolled back on failure when possible. Results are read-only and capped at 500 rows and approximately 2 million characters. BLOB and ARRAY values appear as placeholders. Query history stores the exact submitted SQL locally, including literal values, and retains the latest 250 executions. Double-click an entry to restore it. Avoid embedding secrets in SQL text.
+- Query history stores the exact submitted SQL locally, including literals, and retains the latest 250 executions. Double-click an entry to restore it. Bound parameters are prompted for again. See the [SQL workflow guide](docs/architecture/SQL-EXECUTION.md) for transaction behavior, paging, and result editing.
 
-Press `F9` by default to execute the selection or the single statement in the editor. If the document contains multiple statements, select one to run. A custom shortcut can be set in **File → Settings → Keyboard shortcuts**.
+Press `F9` by default to execute a statement or run a script tab. To run several statements from a regular SQL tab, choose **Query → Execute SQL script**. Set a custom shortcut under **File → Settings → SQL Editor → Keyboard shortcuts**.
 
 ## License
 
@@ -103,10 +106,10 @@ dotnet test
 The default test run uses deterministic fixtures. The [opt-in TCP/IP suite](tests/README.md#real-firebird-tcpip-integration) exercises Firebird 2.5, 3.0, 4.0, and 5.0 using disposable databases. Native credential-store round-trip tests on Windows, macOS, and Linux remain separate platform integration tests.
 
 
-## Read-only metadata explorer
+## Metadata explorer and table inspector
 
-The explorer reads user tables, views, procedures, triggers, indexes, and domains from the active connection. It loads each category in batches of up to 200 objects and appends more as the user scrolls. The tree shows columns, constraints, ordered key/index segments, and procedure parameters and source where available. Category order is saved locally.
+The read-only explorer browses user and system tables, views, procedures, triggers, indexes, domains, generators, stored functions, and UDFs on the active connection. It also lists built-in functions. Categories load in batches of up to 200 objects as you scroll. The tree shows columns, constraints, ordered key/index segments, and procedure parameters and source where available. Category order is saved locally.
 
-Table and view inspectors display field metadata and browse data in server-side pages of 200 rows. Tables also show constraints and a generated `CREATE TABLE` draft. View, trigger, and procedure inspectors format the corresponding source read from Firebird. The table draft covers the metadata available to the app and requires review before reuse in a migration.
+Table and view inspectors display field metadata and browse data in server-side pages of 200 rows. User tables can also expose row and definition editing. Tables show constraints and a generated `CREATE TABLE` draft. View, trigger, and procedure inspectors format the corresponding source read from Firebird. Review the table draft before reusing it in a migration.
 
 See the [metadata explorer guide](docs/architecture/METADATA-EXPLORER.md) and [SQL workflow guide](docs/architecture/SQL-EXECUTION.md) for details. Real-server integration coverage for Firebird 2.5, 3, 4, and 5 is tracked in the [compatibility matrix](docs/architecture/FIREBIRD-COMPATIBILITY.md).

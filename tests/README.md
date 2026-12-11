@@ -43,7 +43,18 @@ dotnet test tests/FirebirdStudio.Tests/FirebirdStudio.Tests.csproj -c Release \
   --filter 'Category=FirebirdIntegration' --logger 'console;verbosity=detailed'
 ```
 
-The test creates a new `studio-it-<guid>.fdb` without overwriting existing files and drops that database after disconnecting. It checks the server version, session lifecycle, user and system metadata, table DDL, typed parameters, commit and rollback visibility from a second connection, and cancellation of a query confirmed active in `MON$STATEMENTS`. It then verifies that the same session can execute another query. Without `FIREBIRD_TEST_VERSION`, the integration test is skipped in ordinary test and packaging runs.
+The TCP/IP test creates a new `studio-it-<guid>.fdb` and drops it after disconnecting. It exercises server and session behavior, catalog and routine metadata, table DDL, typed parameters, transaction visibility, cancellation, result paging, script execution, and manual transactions. Without `FIREBIRD_TEST_VERSION`, this test is skipped.
+
+## Real Firebird embedded integration
+
+Set `FIREBIRD_TEST_CLIENT_LIBRARY` to the full path of a compatible embedded Firebird client library, then run the integration tests. The client must match the test process architecture and have access to its native dependencies.
+
+```powershell
+$env:FIREBIRD_TEST_CLIENT_LIBRARY = 'C:\path\to\embedded\fbclient.dll'
+dotnet test tests/FirebirdStudio.Tests/FirebirdStudio.Tests.csproj -c Release --filter 'Category=FirebirdIntegration'
+```
+
+The embedded scenarios create disposable databases in the system temp directory. They cover result paging, BLOB previews, table filters, row edits and staged deletion, transaction cleanup on disconnect, schema comparison, and migration rollback. Run the suite separately for each installed engine you want to verify. Ordinary packaging runs skip these tests unless the library is configured.
 
 ## Platform integration tests still required
 
@@ -51,4 +62,4 @@ Run credential-store round-trip, overwrite, delete, missing-key, locked/unavaila
 
 ## Verification status
 
-All 96 tests passed on Windows in Release configuration for v0.1.4. The Windows packaging workflow runs the suite before creating release assets. Run `python scripts/verify-structure.py` for the additional source and project structure checks.
+Pull-request validation runs the standard test suite and repository structure checks. Use the [Firebird compatibility matrix](../docs/architecture/FIREBIRD-COMPATIBILITY.md) to distinguish recorded real-server results from scenarios available in the current suite. Run `python scripts/verify-structure.py` to check source and project structure locally.

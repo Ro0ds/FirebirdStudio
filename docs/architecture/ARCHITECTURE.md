@@ -42,7 +42,7 @@ Avalonia views, view models, navigation, dialogs, and user interaction.
 - Do not assume all Firebird versions expose identical metadata or support identical SQL syntax.
 - Separate read-only comparison from synchronization.
 - A synchronization preview must be generated before applying changes.
-- SQL editor execution currently uses one transaction per statement and commits it after success. The UI should make this behavior visible to the user. Explicit transaction controls remain planned.
+- The SQL editor commits successful statements in automatic mode. Scripts can define transaction boundaries, and manual mode exposes Commit and Rollback for the editor's transaction. Staged deletion approval uses its own workflow.
 - Avoid loading unbounded result sets into memory.
 - Preserve SQL text and parameters separately.
 - Credentials are stored through the `ISecureCredentialStore` application port; the current Infrastructure adapter uses Latchkey native OS stores provisionally and must pass platform integration tests before release.
