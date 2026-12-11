@@ -5,6 +5,28 @@ namespace FirebirdStudio.Tests.Sql;
 
 public sealed class FirebirdDdlPreviewTests
 {
+    [Theory]
+    [InlineData("ALTER TABLE company ADD TITLE VARCHAR(25)", "COMPANY", true)]
+    [InlineData("ALTER TABLE \"Mixed\"\"Name\" DROP TITLE", "Mixed\"Name", true)]
+    [InlineData("ALTER TABLE company ADD TITLE VARCHAR(25)", "OTHER", false)]
+    [InlineData("DROP TABLE COMPANY", "COMPANY", false)]
+    public void RestrictsDefinitionEditsToTheInspectedTable(string ddl, string table, bool allowed)
+    {
+        Assert.Equal(allowed, FirebirdDdlPreview.IsAlterForTable(ddl, table));
+    }
+
+    [Fact]
+    public void DetectsOnlyColumnDropsInAlterActionsForTheInspectedTable()
+    {
+        const string sql = """"
+            ALTER TABLE employee DROP old_title, ADD CONSTRAINT ck_employee CHECK (ID IN (1, 2)),
+                DROP CONSTRAINT uq_employee, ALTER COLUMN id DROP DEFAULT, DROP COLUMN "Unused, ""Tag"""
+            """";
+        Assert.Equal(new[] { "OLD_TITLE", "Unused, \"Tag\"" }, FirebirdDdlPreview.GetDroppedColumns(sql, "EMPLOYEE"));
+        Assert.Empty(FirebirdDdlPreview.GetDroppedColumns(sql, "OTHER"));
+        Assert.Empty(FirebirdDdlPreview.GetDroppedColumns("ALTER TABLE EMPLOYEE ALTER COLUMN ID DROP NOT NULL", "EMPLOYEE"));
+    }
+
     [Fact]
     public void BuildsTablePreviewWithConsistentIndentation()
     {

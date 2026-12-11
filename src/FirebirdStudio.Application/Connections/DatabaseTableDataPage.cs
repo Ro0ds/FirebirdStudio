@@ -11,5 +11,6 @@ public sealed record DatabaseTableDataPage(
     IReadOnlyList<object?>? FirstKeyValues,
     IReadOnlyList<object?>? LastKeyValues)
 {
+    public IReadOnlyList<TableRecordKey>? RowKeys { get; init; }
     public IReadOnlyDictionary<(int Row, int Column), BlobCell>? Blobs { get; init; }
 }

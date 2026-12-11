@@ -19,7 +19,11 @@ internal sealed class SqlEditorTransactionLease(ISqlEditorTransaction transactio
         CancellationToken cancellationToken) =>
         ExecuteUnderGateAsync(token => transaction.ReadPagesAsync(sql, parameters, pageSize, continueAfterPage, token), cancellationToken);
 
-    private async Task<SqlExecutionResult> ExecuteUnderGateAsync(Func<CancellationToken, Task<SqlExecutionResult>> execute,
+    public Task<bool> StageTableRecordDeletionAsync(string tableName, TableRecord original,
+        CancellationToken cancellationToken) =>
+        ExecuteUnderGateAsync(token => transaction.StageTableRecordDeletionAsync(tableName, original, token), cancellationToken);
+
+    private async Task<TResult> ExecuteUnderGateAsync<TResult>(Func<CancellationToken, Task<TResult>> execute,
         CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime);
@@ -48,7 +52,11 @@ internal sealed class SqlEditorTransactionLease(ISqlEditorTransaction transactio
         finally { _gate.Release(); }
     }
 
-    public ValueTask DisposeAsync() => new(FinishAsync(commit: false));
+    public async ValueTask DisposeAsync()
+    {
+        try { await FinishAsync(commit: false).ConfigureAwait(false); }
+        finally { _finished.TrySetResult(); }
+    }
 
     public async Task ShutdownAsync()
     {
