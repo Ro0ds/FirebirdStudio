@@ -26,7 +26,7 @@ See the [.NET Fedora dependency list](https://learn.microsoft.com/dotnet/core/in
 Copy the archive to the test machine and extract it to a directory owned by your user. Substitute the version from the filename:
 
 ```bash
-version=0.2.2
+version=0.3.0
 package="FirebirdStudio-$version-linux-x64-self-contained"
 tar -xzf "$package.tar.gz"
 cd "$package"
