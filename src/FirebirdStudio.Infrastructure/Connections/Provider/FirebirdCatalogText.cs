@@ -4,9 +4,9 @@ namespace FirebirdStudio.Infrastructure.Connections.Provider;
 
 internal static class FirebirdCatalogText
 {
-    public static string Decode(byte[] bytes, string providerText, string? databaseCharset)
+    public static string Decode(byte[] bytes, string providerText, string? databaseCharset, bool preferUtf8 = false)
     {
-        if (!providerText.Contains('\uFFFD'))
+        if (!preferUtf8 && !providerText.Contains('\uFFFD'))
             return providerText;
 
         var utf8 = TryDecode(bytes, "utf-8");

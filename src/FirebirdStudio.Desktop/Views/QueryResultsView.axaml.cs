@@ -75,7 +75,7 @@ public sealed partial class QueryResultsView : UserControl
                 ? grid.SelectedIndex : (QueryResultsGrid.SelectedItem as ResultTableRow)?.SourceIndex ?? -1;
             if (_experimentalGrid?.DisplayedRowOrder is { } order && (uint)index < (uint)order.Count)
                 index = order[index];
-            return (uint)index < (uint)keys.Count ? (table, keys[index], columns) : null;
+            return (uint)index < (uint)keys.Count && keys[index] is { } key ? (table, key, columns) : null;
         }
     }
 

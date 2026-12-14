@@ -24,7 +24,7 @@ public sealed record GridFilter(string Search, IReadOnlyList<GridFilterRule> Rul
             return source;
 
         var rows = new List<IReadOnlyList<string>>();
-        List<TableRecordKey>? recordKeys = source.RecordKeys is null ? null : [];
+        List<TableRecordKey?>? recordKeys = source.RecordKeys is null ? null : [];
         List<IReadOnlyList<IComparable?>>? sortValues = source.SortValues is null ? null : [];
         Dictionary<(int Row, int Column), BlobCell>? blobs = source.Blobs is null ? null : [];
         var rowMap = blobs is null ? null : new Dictionary<int, int>();

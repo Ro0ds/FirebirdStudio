@@ -18,7 +18,7 @@ public static class FirebirdSqlFormatter
         "TIME", "TIMESTAMP", "VARCHAR", "VARYING", "NCHAR", "NATIONAL", "VARBINARY"
     };
 
-    internal readonly record struct Token(string Text, bool IsWord, bool IsComment = false);
+    internal readonly record struct Token(string Text, bool IsWord, bool IsComment = false, int Offset = 0);
 
     private readonly record struct QueryScope(int Depth, int Indent, int OuterIndent, int OuterCaseDepth,
         bool OuterWhere, bool OuterSelect, bool OuterSet, bool OuterJoinContinuation, bool OuterPendingByBreak);
@@ -446,7 +446,7 @@ public static class FirebirdSqlFormatter
                 i += 2;
                 while (i < source.Length && source[i] is not '\r' and not '\n')
                     i++;
-                tokens.Add(new Token(source[start..i], false, true));
+                tokens.Add(new Token(source[start..i], false, true, start));
                 continue;
             }
 
@@ -463,7 +463,7 @@ public static class FirebirdSqlFormatter
                     }
                     i++;
                 }
-                tokens.Add(new Token(source[start..i], false, true));
+                tokens.Add(new Token(source[start..i], false, true, start));
                 continue;
             }
 
@@ -474,7 +474,7 @@ public static class FirebirdSqlFormatter
                 while (i + 1 < source.Length && (source[i] != closing || source[i + 1] != '\''))
                     i++;
                 i = Math.Min(i + 2, source.Length);
-                tokens.Add(new Token(source[start..i], false));
+                tokens.Add(new Token(source[start..i], false, Offset: start));
                 continue;
             }
 
@@ -496,7 +496,7 @@ public static class FirebirdSqlFormatter
                     }
                     break;
                 }
-                tokens.Add(new Token(source[start..i], false));
+                tokens.Add(new Token(source[start..i], false, Offset: start));
                 continue;
             }
 
@@ -506,18 +506,18 @@ public static class FirebirdSqlFormatter
                 while (i < source.Length &&
                        (char.IsLetterOrDigit(source[i]) || source[i] is '_' or '$' or '#'))
                     i++;
-                tokens.Add(new Token(source[start..i], true));
+                tokens.Add(new Token(source[start..i], true, Offset: start));
                 continue;
             }
 
             if (i + 1 < source.Length && source.Substring(i, 2) is "<=" or ">=" or "<>" or "!=" or "||" or "::" or "->")
             {
-                tokens.Add(new Token(source.Substring(i, 2), false));
+                tokens.Add(new Token(source.Substring(i, 2), false, Offset: i));
                 i += 2;
                 continue;
             }
 
-            tokens.Add(new Token(c.ToString(), false));
+            tokens.Add(new Token(c.ToString(), false, Offset: i));
             i++;
         }
 

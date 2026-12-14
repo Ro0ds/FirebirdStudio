@@ -582,6 +582,8 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="SchemaCompare" xml:space="preserve"><value>Comparar</value></data>
   <data name="SchemaScope" xml:space="preserve"><value>Compare tabelas, views, procedures, triggers, generators, exceptions e índices de dois bancos conectados.</value></data>
   <data name="SchemaGenerators" xml:space="preserve"><value>Generators</value></data>
+  <data name="Generator" xml:space="preserve"><value>Gerador</value></data>
+  <data name="GeneratorCurrentValue" xml:space="preserve"><value>Valor atual</value></data>
   <data name="SchemaExceptions" xml:space="preserve"><value>Exceptions</value></data>
   <data name="SchemaObjectProcedure" xml:space="preserve"><value>Procedure</value></data>
   <data name="SchemaObjectTrigger" xml:space="preserve"><value>Trigger</value></data>
