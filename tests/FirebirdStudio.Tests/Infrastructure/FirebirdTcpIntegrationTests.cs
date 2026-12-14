@@ -126,6 +126,7 @@ public sealed class FirebirdTcpIntegrationTests
                 new Dictionary<string, object?> { ["id"] = 7 });
             Assert.Equal("ação", Assert.Single(Assert.Single(result.Rows)));
             await VerifySqlResultPagesAsync(sessions, session.Session, ct);
+            await VerifyLegacyTableTextAsync(sessions, session.Session, ct);
             await VerifyRoutineMetadataAsync(sessions, session.Session, ct);
             await VerifySqlScriptAsync(sessions, session.Session, ct);
             await VerifyManualTransactionsAsync(sessions, session.Session, ct);
@@ -168,6 +169,7 @@ public sealed class FirebirdTcpIntegrationTests
             await VerifyRoutineMetadataAsync(sessions, connected.Session, ct);
             await VerifySqlScriptAsync(sessions, connected.Session, ct);
             await VerifyTableFiltersAsync(sessions, connected.Session, ct);
+            await VerifyLegacyTableTextAsync(sessions, connected.Session, ct);
             await VerifyTableRecordsAsync(sessions, connected.Session, ct);
             await VerifyManualTransactionsAsync(sessions, connected.Session, ct);
 
@@ -273,6 +275,12 @@ public sealed class FirebirdTcpIntegrationTests
             await Execute(from, "CREATE GENERATOR GEN_SHARED");
             await Execute(to, "CREATE GENERATOR GEN_SHARED");
             await Execute(to, "SET GENERATOR GEN_SHARED TO 42");
+            var generatorInfo = Assert.Single(await sessions.GetMetadataObjectDetailsAsync(
+                to.ProfileId, "Generators", "GEN_SHARED", token));
+            Assert.Equal(("Generator value", "GEN_SHARED", "42"),
+                (generatorInfo.Kind, generatorInfo.ParentName, generatorInfo.Details));
+            Assert.Equal("42", Assert.Single(await sessions.GetMetadataObjectDetailsAsync(
+                to.ProfileId, "Generators", "GEN_SHARED", token)).Details);
             const string optionalProcedure = """
                 CREATE PROCEDURE P_OPTIONAL (A INTEGER = NULL, B INTEGER = NULL, C INTEGER = NULL,
                   D INTEGER = NULL, E INTEGER = NULL, F INTEGER = NULL, G INTEGER = 0)
@@ -817,6 +825,75 @@ public sealed class FirebirdTcpIntegrationTests
         await Execute("CREATE TABLE STUDIO_NO_EDIT_KEY (ID INTEGER)");
         Assert.Null((await sessions.GetTableDataPageAsync(session.ProfileId, "STUDIO_NO_EDIT_KEY", 0, 10,
             cancellationToken: token)).RowKeys);
+    }
+
+    private static async Task VerifyLegacyTableTextAsync(FirebirdSessionManager sessions,
+        ConnectionSessionInfo session, CancellationToken token)
+    {
+        await sessions.ExecuteSqlAsync(session.ProfileId, """
+            CREATE TABLE STUDIO_TEXT (
+                ID INTEGER NOT NULL PRIMARY KEY,
+                LEGACY_NAME VARCHAR(40) CHARACTER SET NONE,
+                MODERN_NAME VARCHAR(40) CHARACTER SET UTF8,
+                DECLARED_NAME VARCHAR(40) CHARACTER SET WIN1252,
+                BINARY_VALUE VARCHAR(10) CHARACTER SET OCTETS)
+            """, token);
+        await sessions.ExecuteSqlAsync(session.ProfileId, """
+            INSERT INTO STUDIO_TEXT (ID, LEGACY_NAME, MODERN_NAME, DECLARED_NAME, BINARY_VALUE)
+            VALUES (1, _NONE x'4A6FE36F', '東京 �', 'João', x'89FF');
+            """, token);
+        await sessions.ExecuteSqlAsync(session.ProfileId, """
+            INSERT INTO STUDIO_TEXT (ID, LEGACY_NAME) VALUES (2, _NONE x'D09CD0B8D180');
+            """, token);
+
+        DatabaseTableDataPage? loadedPage = null;
+        await sessions.BrowseTablePageAsync(session.ProfileId, "STUDIO_TEXT", 0, 10, null, false, (page, _) =>
+        {
+            loadedPage = page;
+            return Task.CompletedTask;
+        }, token);
+        var page = Assert.IsType<DatabaseTableDataPage>(loadedPage);
+        Assert.Equal(new[] { "ID", "LEGACY_NAME", "MODERN_NAME", "DECLARED_NAME", "BINARY_VALUE" }, page.Columns);
+        Assert.Equal(new[] { "1", "João", "東京 �", "João", "0x89FF" }, page.Rows[0]);
+        Assert.Equal(new[] { "2", "Мир", "NULL", "NULL", "NULL" }, page.Rows[1]);
+        Assert.NotNull(page.RowKeys![0]);
+
+        const string query = "SELECT /* wildcard test */ * FROM STUDIO_TEXT WHERE ID = @id";
+        var result = await sessions.ReadSqlPagesAsync(session, query, new Dictionary<string, object?> { ["id"] = 1 },
+            10, (_, _) => Task.FromResult(false), token);
+        Assert.Equal(page.Columns, result.Columns);
+        Assert.Equal(page.Rows[0], Assert.Single(result.Rows));
+        Assert.Equal("STUDIO_TEXT", result.RecordTable);
+        Assert.NotNull(Assert.Single(result.RecordKeys!));
+        var aliased = await sessions.ExecuteSqlAsync(session.ProfileId,
+            "SELECT \"Given\".* FROM STUDIO_TEXT AS \"Given\" ORDER BY 1 DESC", token);
+        Assert.Equal(page.Columns, aliased.Columns);
+        Assert.Equal(page.Rows[1], aliased.Rows[0]);
+
+        await sessions.ExecuteSqlAsync(session.ProfileId, """
+            CREATE TABLE STUDIO_TEXT_KEY (NAME VARCHAR(40) CHARACTER SET NONE NOT NULL PRIMARY KEY)
+            """, token);
+        await sessions.ExecuteSqlAsync(session.ProfileId, "INSERT INTO STUDIO_TEXT_KEY VALUES ('Anna')", token);
+        await sessions.ExecuteSqlAsync(session.ProfileId, "INSERT INTO STUDIO_TEXT_KEY VALUES (_NONE x'4A6FE36F')", token);
+        await sessions.ExecuteSqlAsync(session.ProfileId, "INSERT INTO STUDIO_TEXT_KEY VALUES ('Zoe')", token);
+
+        Task<DatabaseTableDataPage> ReadKeyPage(int offset, IReadOnlyList<object?>? cursor = null, bool previous = false) =>
+            sessions.GetTableDataPageAsync(session.ProfileId, "STUDIO_TEXT_KEY", offset, 1, cursor, previous, token);
+
+        var first = await ReadKeyPage(0);
+        var legacy = await ReadKeyPage(1, first.LastKeyValues);
+        Assert.Equal("João", Assert.Single(Assert.Single(legacy.Rows)));
+        Assert.False(legacy.HasStableOrder);
+        Assert.Null(Assert.Single(legacy.RowKeys!));
+        Assert.True(legacy.HasNext);
+        Assert.True(legacy.HasPrevious);
+        var last = await ReadKeyPage(2);
+        Assert.Equal("Zoe", Assert.Single(Assert.Single(last.Rows)));
+        Assert.Equal("Anna", Assert.Single(Assert.Single((await ReadKeyPage(0, previous: true)).Rows)));
+        Assert.Equal("João", Assert.Single(Assert.Single((await ReadKeyPage(1, last.FirstKeyValues, previous: true)).Rows)));
+        var sqlKeys = await sessions.ExecuteSqlAsync(session.ProfileId, "SELECT * FROM STUDIO_TEXT_KEY ORDER BY NAME", token);
+        Assert.Equal("João", Assert.Single(sqlKeys.Rows[1]));
+        Assert.Null(sqlKeys.RecordKeys![1]);
     }
 
     private static async Task VerifyTableFiltersAsync(FirebirdSessionManager sessions, ConnectionSessionInfo session, CancellationToken token)

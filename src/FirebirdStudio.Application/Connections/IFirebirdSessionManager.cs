@@ -29,7 +29,7 @@ public sealed record SqlExecutionResult(
     public IReadOnlyDictionary<(int Row, int Column), BlobCell>? Blobs { get; init; }
     public string? RecordTable { get; init; }
     public IReadOnlySet<string>? RecordColumns { get; init; }
-    public IReadOnlyList<TableRecordKey>? RecordKeys { get; init; }
+    public IReadOnlyList<TableRecordKey?>? RecordKeys { get; init; }
     public bool HasUnavailableBlobs { get; init; }
 }
 

@@ -134,8 +134,12 @@ public static partial class SqlCompletionCatalog
             .ToArray();
     }
 
-    public static string? GetRecordSelectTable(string sql)
+    public static string? GetRecordSelectTable(string sql) => GetRecordSelectTable(sql, out _);
+
+    public static string? GetRecordSelectTable(string sql,
+        out (string Qualifier, int StarOffset, bool AlreadyQualified)? wildcard)
     {
+        wildcard = null;
         var tokens = FirebirdSqlFormatter.Tokenize(sql).Where(token => !token.IsComment).ToArray();
         if (!IsWord(0, "SELECT"))
             return null;
@@ -161,21 +165,28 @@ public static partial class SqlCompletionCatalog
         if (from < 0 || !IsIdentifier(from + 1))
             return null;
         var end = from + 2;
+        var qualifier = IdentifierValue(from + 1);
         if (IsWord(end, "AS"))
         {
             if (!IsIdentifier(++end))
                 return null;
-            end++;
+            qualifier = IdentifierValue(end++);
         }
         else if (IsIdentifier(end) && !IsTail(end))
-            end++;
+            qualifier = IdentifierValue(end++);
 
         if (end < tokens.Length && !IsTail(end) && tokens[end].Text != ";")
             return null;
 
-        var relation = tokens[from + 1];
-        return relation.IsWord ? relation.Text.ToUpperInvariant() : Unquote(relation.Text);
+        if (from == 2 && tokens[1].Text == "*")
+            wildcard = (qualifier, tokens[1].Offset, false);
+        else if (from == 4 && IsIdentifier(1) && tokens[2].Text == "." && tokens[3].Text == "*" &&
+                 IdentifierValue(1) == qualifier)
+            wildcard = (qualifier, tokens[3].Offset, true);
 
+        return IdentifierValue(from + 1);
+
+        string IdentifierValue(int index) => tokens[index].IsWord ? tokens[index].Text.ToUpperInvariant() : Unquote(tokens[index].Text);
         bool IsIdentifier(int index) => index < tokens.Length &&
             (tokens[index].IsWord || tokens[index].Text.StartsWith('"'));
         bool IsWord(int index, string word) => index < tokens.Length && tokens[index].IsWord &&

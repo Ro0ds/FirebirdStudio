@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Data;
 using System.Data.Common;
+using System.Text;
+using FirebirdSql.Data.FirebirdClient;
 using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Core.Database;
 using static FirebirdStudio.Core.Database.DatabaseMetadataObject;
@@ -227,6 +229,14 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 return await ReadFunctionDetailsAsync(kind, name, cancellationToken).ConfigureAwait(false);
             if (kind.Equals("NativeFunctions", StringComparison.OrdinalIgnoreCase))
                 return ReadNativeFunctionDetails(name);
+            if (kind.Equals("Generators", StringComparison.OrdinalIgnoreCase))
+            {
+                await using var command = CreateCommand(
+                    $"SELECT GEN_ID({FirebirdDdlPreview.QuoteIdentifier(name)}, 0) FROM RDB$DATABASE");
+                var currentValue = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+                return [new DatabaseMetadataObject("Generator value", "Current value", name,
+                    Convert.ToString(currentValue, CultureInfo.InvariantCulture) ?? "")];
+            }
             if (string.Equals(kind, "Indexes", StringComparison.OrdinalIgnoreCase))
             {
                 const string indexSql =
@@ -664,7 +674,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
                 var quotedTable = Quote(tableName);
                 var hasStableOrder = primaryKeyColumns.Count > 0;
-                var direction = previous ? "DESC" : "ASC";
+                var seekBackwards = previous && cursorValues is not null;
+                var direction = seekBackwards ? "DESC" : "ASC";
                 var orderBy = hasStableOrder
                     ? " ORDER BY " + string.Join(", ", primaryKeyColumns.Select(column => Quote(column) + " " + direction))
                     : string.Empty;
@@ -694,18 +705,22 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 var firstRow = cursorValues is null ? checked(offset + 1) : 1;
                 var lastRow = cursorValues is null ? checked(offset + pageSize + 1) : checked(pageSize + 1);
                 var whereClause = predicates.Count == 0 ? string.Empty : " WHERE " + string.Join(" AND ", predicates);
-                var sql = $"SELECT * FROM {quotedTable}{whereClause}{orderBy} ROWS {firstRow} TO {lastRow}";
+                var legacyText =
+                    await ReadUntaggedTextColumnsAsync(tableName, transaction, cancellationToken).ConfigureAwait(false);
+                var rawTextProjection = legacyText.Projection("T");
+                var sql = $"SELECT T.*{rawTextProjection} FROM {quotedTable} T{whereClause}{orderBy} ROWS {firstRow} TO {lastRow}";
                 var columns = new List<string>();
                 var rows = new List<IReadOnlyList<string>>(pageSize);
-                var keyRows = new List<object?[]>(pageSize);
+                var keyRows = new List<object?[]?>(pageSize);
                 var hasMoreInDirection = false;
                 await using (var command = CreateCommand(sql, transaction))
                 {
                     foreach (var parameter in parameters)
                         AddParameter(command, parameter.Name, parameter.Value);
                     await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                    var placeholders = new string?[reader.FieldCount];
-                    for (var index = 0; index < reader.FieldCount; index++)
+                    var columnCount = reader.FieldCount - legacyText.Count;
+                    var placeholders = new string?[columnCount];
+                    for (var index = 0; index < columnCount; index++)
                     {
                         columns.Add(reader.GetName(index));
                         var typeName = reader.GetDataTypeName(index);
@@ -713,6 +728,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                             typeName.Contains("ARRAY", StringComparison.OrdinalIgnoreCase) ? "[ARRAY]" : null;
                     }
                     var keyOrdinals = primaryKeyColumns.Select(reader.GetOrdinal).ToArray();
+                    var rawTextOrdinals = legacyText.RawOrdinals(reader, columnCount);
                     while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
                         if (rows.Count == pageSize)
@@ -722,9 +738,13 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                         }
 
                         var values = new string[columns.Count];
+                        var repairedKey = false;
                         for (var index = 0; index < columns.Count; index++)
                         {
-                            values[index] = placeholders[index] ?? FormatSqlValue(reader.GetValue(index));
+                            var value = placeholders[index] ?? reader.GetValue(index);
+                            value = legacyText.Decode(reader, rawTextOrdinals[index], value, out var lossy);
+                            repairedKey |= lossy && keyOrdinals.Contains(index);
+                            values[index] = FormatSqlValue(value);
                             if (placeholders[index] != "[BLOB]") continue;
                             if (reader.IsDBNull(index))
                                 values[index] = "NULL";
@@ -734,6 +754,12 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                         rows.Add(values);
                         if (hasStableOrder)
                         {
+                            if (repairedKey)
+                            {
+                                // Guessed text cannot safely identify a row or serve as a seek cursor.
+                                keyRows.Add(null);
+                                continue;
+                            }
                             var keyValues = new object?[keyOrdinals.Length];
                             for (var index = 0; index < keyOrdinals.Length; index++)
                                 keyValues[index] = reader.GetValue(keyOrdinals[index]);
@@ -742,7 +768,7 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                     }
                 }
 
-                if (previous && hasStableOrder)
+                if (seekBackwards)
                 {
                     rows.Reverse();
                     keyRows.Reverse();
@@ -750,19 +776,22 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 }
 
                 var hasPrevious = hasStableOrder
-                    ? previous ? hasMoreInDirection : cursorValues is not null || offset > 0
+                    ? seekBackwards ? hasMoreInDirection : cursorValues is not null || offset > 0
                     : offset > 0;
                 var hasNext = hasStableOrder
-                    ? previous ? cursorValues is not null : hasMoreInDirection
+                    ? seekBackwards || hasMoreInDirection
                     : previous || hasMoreInDirection;
                 IReadOnlyList<object?>? firstKeyValues = keyRows.Count > 0 ? keyRows[0] : null;
                 IReadOnlyList<object?>? lastKeyValues = keyRows.Count > 0 ? keyRows[^1] : null;
                 var page = new DatabaseTableDataPage(
-                    columns, rows, offset, pageSize, hasPrevious, hasNext, hasStableOrder,
+                    columns, rows, offset, pageSize, hasPrevious, hasNext,
+                    hasStableOrder && (keyRows.Count == 0 || firstKeyValues is not null && lastKeyValues is not null),
                     firstKeyValues, lastKeyValues)
                 {
                     Blobs = blobs,
-                    RowKeys = canEditRecords ? keyRows.Select(values => new TableRecordKey(primaryKeyColumns, values)).ToArray() : null
+                    RowKeys = canEditRecords
+                        ? keyRows.Select(values => values is null ? null : new TableRecordKey(primaryKeyColumns, values)).ToArray()
+                        : null
                 };
                 if (showPage is not null)
                     await blobScope!.WhileBrowsingAsync(async () =>
@@ -771,6 +800,66 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                         return true;
                     }).ConfigureAwait(false);
                 return page;
+            }
+
+            private sealed class UntaggedTextColumns(
+                IReadOnlyList<string> columns, string? databaseCharset, bool preferUtf8)
+            {
+                internal int Count => columns.Count;
+
+                // BLOB references keep the wire message small on wide legacy tables.
+                internal string Projection(string qualifier) => string.Concat(columns.Select(column =>
+                    $", CAST({qualifier}.{FirebirdDdlPreview.QuoteIdentifier(column)} AS BLOB SUB_TYPE 0)"));
+
+                internal int[] RawOrdinals(DbDataReader reader, int columnCount)
+                {
+                    var ordinals = new int[columnCount];
+                    for (var index = 0; index < columns.Count; index++)
+                        ordinals[reader.GetOrdinal(columns[index])] = columnCount + index;
+                    return ordinals;
+                }
+
+                internal object Decode(DbDataReader reader, int rawOrdinal, object value, out bool lossy)
+                {
+                    lossy = false;
+                    if (rawOrdinal == 0 || value is not string text ||
+                        (preferUtf8 ? Ascii.IsValid(text) : !text.Contains('\uFFFD')))
+                        return value;
+
+                    var bytes = reader.GetFieldValue<byte[]>(rawOrdinal);
+                    var decoded = FirebirdCatalogText.Decode(bytes, text, databaseCharset, preferUtf8);
+                    lossy = decoded != text || preferUtf8 && !bytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(text));
+                    return decoded;
+                }
+            }
+
+            private async Task<UntaggedTextColumns> ReadUntaggedTextColumnsAsync(
+                string tableName, DbTransaction? transaction, CancellationToken cancellationToken)
+            {
+                const string sql = """
+                    SELECT RF.RDB$FIELD_NAME, D.RDB$CHARACTER_SET_NAME
+                    FROM RDB$RELATION_FIELDS RF
+                    JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME = RF.RDB$FIELD_SOURCE
+                    CROSS JOIN RDB$DATABASE D
+                    WHERE RF.RDB$RELATION_NAME = @relationName
+                      AND F.RDB$FIELD_TYPE IN (14, 37)
+                      AND F.RDB$CHARACTER_SET_ID = 0
+                      AND COALESCE(F.RDB$DIMENSIONS, 0) = 0
+                    """;
+                await using var command = CreateCommand(sql, transaction);
+                AddParameter(command, "@relationName", tableName);
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                var columns = new List<string>();
+                string? databaseCharset = null;
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    columns.Add(reader.GetString(0).TrimEnd());
+                    databaseCharset ??= reader.IsDBNull(1) ? null : reader.GetString(1).TrimEnd();
+                }
+                var preferUtf8 = columns.Count > 0 &&
+                    new FbConnectionStringBuilder(connection.ConnectionString).Charset.ToUpperInvariant()
+                        is "NONE" or "UTF8" or "UNICODE_FSS";
+                return new UntaggedTextColumns(columns, databaseCharset, preferUtf8);
             }
 
             public Task<SqlExecutionResult> ExecuteSqlAsync(
@@ -793,10 +882,10 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 var transaction = existingTransaction ?? ownedTransaction!;
                 // Paged SELECTs keep row identity during a manual transaction. The editor
                 // decides when those cached results can safely be edited.
-                var recordTable = existingTransaction is null || continueAfterPage is not null
-                    ? SqlCompletionCatalog.GetRecordSelectTable(sql) : null;
+                var selectTable = SqlCompletionCatalog.GetRecordSelectTable(sql, out var wildcard);
+                var recordTable = existingTransaction is null || continueAfterPage is not null ? selectTable : null;
                 List<string>? recordKeyColumns = null;
-                List<TableRecordKey>? recordKeys = null;
+                List<TableRecordKey?>? recordKeys = null;
                 HashSet<string>? recordColumns = null;
                 if (recordTable is not null)
                 {
@@ -806,6 +895,19 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                 }
                 try
                 {
+                    UntaggedTextColumns? legacyText = null;
+                    if (selectTable is not null && wildcard is { } projection &&
+                        new FbConnectionStringBuilder(connection.ConnectionString).Dialect == 3)
+                    {
+                        legacyText = await ReadUntaggedTextColumnsAsync(selectTable, transaction, cancellationToken).ConfigureAwait(false);
+                        if (legacyText.Count > 0)
+                        {
+                            var qualifier = FirebirdDdlPreview.QuoteIdentifier(projection.Qualifier);
+                            var star = projection.AlreadyQualified ? "*" : qualifier + ".*";
+                            sql = sql.Remove(projection.StarOffset, 1).Insert(
+                                projection.StarOffset, star + legacyText.Projection(qualifier));
+                        }
+                    }
                     var columns = new List<string>();
                     var rows = new List<IReadOnlyList<string>>();
                     var sortValues = new List<IReadOnlyList<IComparable?>>();
@@ -833,17 +935,20 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                     {
                         executionPlan = await FirebirdDbConnectionFactory.ReadCommandPlanAsync(command, cancellationToken)
                             .ConfigureAwait(false);
-                        columns.Capacity = Math.Max(reader.FieldCount, 0);
-                        for (var index = 0; index < reader.FieldCount; index++)
+                        var columnCount = reader.FieldCount - (legacyText?.Count ?? 0);
+                        columns.Capacity = Math.Max(columnCount, 0);
+                        for (var index = 0; index < columnCount; index++)
                             columns.Add(reader.GetName(index));
 
                         if (columns.Count > 0)
                         {
                             var recordKeyOrdinals = Array.Empty<int>();
+                            var rawTextOrdinals = legacyText?.RawOrdinals(reader, columnCount);
                             if (recordKeyColumns is not null && reader.GetSchemaTable() is { } schema)
                             {
                                 var direct = schema.Rows.Cast<System.Data.DataRow>()
-                                    .Where(row => string.Equals(row["BaseTableName"] as string, recordTable, StringComparison.Ordinal))
+                                    .Where(row => (int)row["ColumnOrdinal"] < columnCount &&
+                                        string.Equals(row["BaseTableName"] as string, recordTable, StringComparison.Ordinal))
                                     .Select(row => (Name: (string)row["BaseColumnName"], Ordinal: (int)row["ColumnOrdinal"]))
                                     .ToLookup(item => item.Name, item => item.Ordinal, StringComparer.Ordinal);
                                 if (recordKeyColumns.All(direct.Contains))
@@ -876,6 +981,8 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                                         : dataType.Contains("ARRAY", StringComparison.OrdinalIgnoreCase)
                                             ? "[ARRAY]"
                                             : reader.GetValue(index);
+                                    if (legacyText is not null)
+                                        rawValue = legacyText.Decode(reader, rawTextOrdinals![index], rawValue, out _);
                                     var value = FormatSqlValue(rawValue);
                                     var remaining = maximumResultCharacters - resultCharacters;
                                     if (value.Length > remaining)
@@ -902,8 +1009,17 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
                                 }
 
                                 rows.Add(row);
-                                recordKeys?.Add(new TableRecordKey(recordKeyColumns!,
-                                    recordKeyOrdinals.Select(reader.GetValue).ToArray()));
+                                if (recordKeys is not null)
+                                {
+                                    var keyValues = recordKeyOrdinals.Select(reader.GetValue).ToArray();
+                                    var lossyKey = false;
+                                    if (legacyText is not null)
+                                    {
+                                        for (var index = 0; index < keyValues.Length && !lossyKey; index++)
+                                            legacyText.Decode(reader, rawTextOrdinals![recordKeyOrdinals[index]], keyValues[index], out lossyKey);
+                                    }
+                                    recordKeys.Add(lossyKey ? null : new TableRecordKey(recordKeyColumns!, keyValues));
+                                }
                                 sortValues.Add(sortableRow);
                                 if (rowTruncated && continueAfterPage is null)
                                 {

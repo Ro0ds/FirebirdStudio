@@ -290,7 +290,8 @@ public sealed partial class MainWindow : Window
             _metadataSearchBox.Clear();
         };
         _metadataTree.SelectionChanged += OnMetadataSelectionChanged;
-        _metadataTree.DoubleTapped += OnMetadataDoubleTapped;
+        _metadataTree.AddHandler(InputElement.DoubleTappedEvent, OnMetadataDoubleTapped,
+            RoutingStrategies.Bubble, handledEventsToo: true);
         this.FindControl<MenuItem>("AddConnectionMenuItem")!.Click += OnAddConnectionClick;
         this.FindControl<MenuItem>("CompareSchemasMenuItem")!.Click += (_, _) =>
         {
@@ -1580,7 +1581,12 @@ public sealed partial class MainWindow : Window
 
     private async void OnMetadataDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (_metadataTree.SelectedItem is not DatabaseMetadataObject item)
+        if (e.Source is not Visual source ||
+            source.GetSelfAndVisualAncestors().OfType<TreeViewItem>().FirstOrDefault()?.DataContext is not DatabaseMetadataObject item)
+            return;
+
+        // The tree consumes a double-tap on headers with children to toggle expansion.
+        if (e.Handled && item.Kind != "Generators")
             return;
 
         await OpenMetadataObjectAsync(item);
@@ -1645,10 +1651,14 @@ public sealed partial class MainWindow : Window
                     await ShowMetadataObjectDetailsAsync(new DatabaseMetadataObject(
                         "Domains", item.ParentName, null, T("OpenedFromMetadata", item.Kind.ToLowerInvariant(), item.Name)));
                 return;
+            case "Generator value" when item.ParentName is not null:
+                await ShowMetadataObjectDetailsAsync(new DatabaseMetadataObject("Generators", item.ParentName, null, ""));
+                return;
             case "Procedures":
             case "Triggers":
             case "Indexes":
             case "Domains":
+            case "Generators":
             case "Functions":
             case "Udfs":
             case "NativeFunctions":
@@ -3037,6 +3047,7 @@ public sealed partial class MainWindow : Window
                     "Procedure" => "Procedures",
                     "Trigger" => "Triggers",
                     "Index" => "Indexes",
+                    "Sequence" => "Generators",
                     _ => databaseObject.Kind + "s"
                 };
                 await ShowMetadataObjectDetailsAsync(new DatabaseMetadataObject(
@@ -3239,7 +3250,7 @@ public sealed partial class MainWindow : Window
             {
                 panel.Children.Add(new TextBlock
                 {
-                    Text = detail.Name,
+                    Text = detail.Kind == "Generator value" ? T("GeneratorCurrentValue") : detail.Name,
                     FontWeight = FontWeight.SemiBold,
                     Margin = new Avalonia.Thickness(0, 6, 0, 0)
                 });
@@ -3329,6 +3340,7 @@ public sealed partial class MainWindow : Window
         "Triggers" => T("Trigger"),
         "Indexes" => T("Index"),
         "Domains" => T("Domain"),
+        "Generators" => T("Generator"),
         "Functions" or "Udfs" or "NativeFunctions" => StudioText.MetadataCategoryName(kind),
         _ => kind
     };
