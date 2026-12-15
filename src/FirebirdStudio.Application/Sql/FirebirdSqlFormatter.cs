@@ -453,16 +453,27 @@ public static class FirebirdSqlFormatter
             if (c == '/' && i + 1 < source.Length && source[i + 1] == '*')
             {
                 var start = i;
+                var depth = 1;
                 i += 2;
-                while (i < source.Length)
+                while (i + 1 < source.Length && depth > 0)
                 {
-                    if (source[i] == '*' && i + 1 < source.Length && source[i + 1] == '/')
+                    if (source[i] == '/' && source[i + 1] == '*')
                     {
+                        depth++;
                         i += 2;
-                        break;
                     }
-                    i++;
+                    else if (source[i] == '*' && source[i + 1] == '/')
+                    {
+                        depth--;
+                        i += 2;
+                    }
+                    else
+                    {
+                        i++;
+                    }
                 }
+                if (depth > 0)
+                    i = source.Length;
                 tokens.Add(new Token(source[start..i], false, true, start));
                 continue;
             }

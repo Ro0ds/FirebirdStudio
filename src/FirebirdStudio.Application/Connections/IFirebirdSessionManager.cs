@@ -59,6 +59,9 @@ public interface IFirebirdSessionManager
     IReadOnlyList<ConnectionSessionInfo> GetActiveSessions();
 
     Task<DatabaseSchemaSnapshot> GetSchemaSnapshotAsync(ConnectionSessionInfo session, CancellationToken cancellationToken);
+    Task<GeneratorSyncPreview> PreviewGeneratorSyncAsync(ConnectionSessionInfo session, CancellationToken cancellationToken);
+    Task<GeneratorSyncResult> ApplyGeneratorSyncAsync(
+        ConnectionSessionInfo session, GeneratorSyncEntry preview, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataAsync(
         Guid profileId,

@@ -45,6 +45,10 @@ dotnet test tests/FirebirdStudio.Tests/FirebirdStudio.Tests.csproj -c Release \
 
 The test creates a new `studio-it-<guid>.fdb` without overwriting existing files and drops that database after disconnecting. It checks the server version, session lifecycle, user and system metadata, table DDL, typed parameters, commit and rollback visibility from a second connection, and cancellation of a query confirmed active in `MON$STATEMENTS`. It then verifies that the same session can execute another query. Without `FIREBIRD_TEST_VERSION`, the integration test is skipped in ordinary test and packaging runs.
 
+## Generator sync in maintenance mode
+
+Set `FIREBIRD_TEST_CLIENT_LIBRARY` and `FIREBIRD_TEST_GFIX` to the embedded client and a local `gfix` from the same Firebird version. Run `dotnet test --filter FullyQualifiedName~GeneratorSyncIntegrationTests` to test a disposable local database. The test checks the single-user requirement, stale previews, shared generators, integer overflow, and the next ID after repair. It also exercises identity columns on Firebird 3.0 and later.
+
 ## Platform integration tests still required
 
 Run credential-store round-trip, overwrite, delete, missing-key, locked/unavailable-store, and persistence tests on real Windows Credential Manager, macOS Keychain, and Linux Secret Service environments. Linux CI must provide a D-Bus session and Secret Service implementation (for example GNOME Keyring). Use unique disposable profile IDs and verify that no credential appears in the JSON profile file.

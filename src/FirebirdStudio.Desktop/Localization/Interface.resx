@@ -505,6 +505,35 @@
 Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></data>
   <data name="View" xml:space="preserve"><value>View</value></data>
   <data name="ViewMenu" xml:space="preserve"><value>_Exibir</value></data>
+  <data name="ToolsMenu" xml:space="preserve"><value>_Ferramentas</value></data>
+  <data name="GeneratorSync" xml:space="preserve"><value>Sincronizar geradores</value></data>
+  <data name="GeneratorSyncDatabase" xml:space="preserve"><value>Conexão com o banco</value></data>
+  <data name="GeneratorSyncScan" xml:space="preserve"><value>Verificar geradores</value></data>
+  <data name="GeneratorSyncColumn" xml:space="preserve"><value>Tabela e coluna</value></data>
+  <data name="GeneratorSyncHighest" xml:space="preserve"><value>Maior ID</value></data>
+  <data name="GeneratorSyncProposed" xml:space="preserve"><value>Proposto</value></data>
+  <data name="GeneratorSyncNext" xml:space="preserve"><value>Próximo ID</value></data>
+  <data name="GeneratorSyncStatus" xml:space="preserve"><value>Situação</value></data>
+  <data name="GeneratorSyncConnect" xml:space="preserve"><value>Conecte-se a um banco para verificar seus geradores.</value></data>
+  <data name="GeneratorSyncIntro" xml:space="preserve"><value>Verifique o banco para visualizar os ajustes dos geradores com uma margem de 10 IDs.</value></data>
+  <data name="GeneratorSyncScanning" xml:space="preserve"><value>Verificando geradores…</value></data>
+  <data name="GeneratorSyncSummary" xml:space="preserve"><value>Geradores prontos para atualizar: {0} de {1}.</value></data>
+  <data name="GeneratorSyncMaintenance" xml:space="preserve"><value>Para aplicar alterações, reconecte-se no modo de manutenção de usuário único do Firebird e verifique novamente.</value></data>
+  <data name="GeneratorSyncConfirm" xml:space="preserve"><value>Avançar o gerador selecionado para o valor proposto. A alteração entra em vigor ao selecionar Aplicar.</value></data>
+  <data name="GeneratorSyncApply" xml:space="preserve"><value>Aplicar ajuste</value></data>
+  <data name="GeneratorSyncApplying" xml:space="preserve"><value>Conferindo e atualizando {0}…</value></data>
+  <data name="GeneratorSyncApplied" xml:space="preserve"><value>O gerador {0} foi conferido no valor {1}.</value></data>
+  <data name="GeneratorSyncReady" xml:space="preserve"><value>Pronto para atualizar</value></data>
+  <data name="GeneratorSyncUpToDate" xml:space="preserve"><value>Em dia</value></data>
+  <data name="GeneratorSyncEmptyTable" xml:space="preserve"><value>Sem IDs</value></data>
+  <data name="GeneratorSyncUnresolved" xml:space="preserve"><value>Revisar vínculo</value></data>
+  <data name="GeneratorSyncUnsupportedColumn" xml:space="preserve"><value>Coluna incompatível</value></data>
+  <data name="GeneratorSyncOutOfRange" xml:space="preserve"><value>Fora do intervalo</value></data>
+  <data name="GeneratorSyncReadFailed" xml:space="preserve"><value>Falha na leitura</value></data>
+  <data name="GeneratorSyncPreviewChanged" xml:space="preserve"><value>O vínculo ou os valores mudaram desde a verificação. Verifique novamente para revisar os novos valores.</value></data>
+  <data name="GeneratorSyncVerificationFailed" xml:space="preserve"><value>A leitura do gerador retornou um valor diferente da proposta. Verifique novamente antes de tentar outro ajuste.</value></data>
+  <data name="GeneratorSyncReadFailedMessage" xml:space="preserve"><value>Não foi possível verificar os geradores. {0}</value></data>
+  <data name="GeneratorSyncApplyFailed" xml:space="preserve"><value>Não foi possível concluir ou confirmar o ajuste. Verifique novamente antes de tentar de novo. {0}</value></data>
   <data name="ViewRelease" xml:space="preserve"><value>Ver versão</value></data>
   <data name="Views" xml:space="preserve"><value>Views</value></data>
   <data name="WaitToClearHistory" xml:space="preserve"><value>Aguarde a consulta terminar antes de limpar o histórico.</value></data>

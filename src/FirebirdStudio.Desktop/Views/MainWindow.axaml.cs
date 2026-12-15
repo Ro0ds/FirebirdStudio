@@ -293,6 +293,8 @@ public sealed partial class MainWindow : Window
         _metadataTree.AddHandler(InputElement.DoubleTappedEvent, OnMetadataDoubleTapped,
             RoutingStrategies.Bubble, handledEventsToo: true);
         this.FindControl<MenuItem>("AddConnectionMenuItem")!.Click += OnAddConnectionClick;
+        this.FindControl<MenuItem>("GeneratorSyncMenuItem")!.Click += async (_, _) =>
+            await new GeneratorSyncWindow(_sessionManager, SelectedConnection?.Id).ShowDialog(this);
         this.FindControl<MenuItem>("CompareSchemasMenuItem")!.Click += (_, _) =>
         {
             if (_schemaComparison is { } existing)

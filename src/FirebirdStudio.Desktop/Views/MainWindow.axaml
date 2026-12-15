@@ -160,11 +160,6 @@
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionRefreshIcon}" />
               </MenuItem.Icon>
             </MenuItem>
-            <MenuItem Header="{loc:StudioText CompareSchemas}" x:Name="CompareSchemasMenuItem">
-              <MenuItem.Icon>
-                <PathIcon Classes="action-icon" Data="{StaticResource ActionCompareIcon}" />
-              </MenuItem.Icon>
-            </MenuItem>
           </MenuItem>
           <MenuItem Header="{loc:StudioText QueryMenu}">
             <MenuItem Header="{loc:StudioText Execute}" x:Name="ExecuteMenuItem" IsEnabled="False">
@@ -235,6 +230,18 @@
               </MenuItem.Icon>
               <MenuItem Header="{loc:StudioText DetailedConnectionMode}" x:Name="ConnectionDisplayDetailedMenuItem" IsChecked="True" ToggleType="Radio" GroupName="ConnectionDisplay" />
               <MenuItem Header="{loc:StudioText MinimalConnectionMode}" x:Name="ConnectionDisplayMinimalMenuItem" ToggleType="Radio" GroupName="ConnectionDisplay" />
+            </MenuItem>
+          </MenuItem>
+          <MenuItem Header="{loc:StudioText ToolsMenu}">
+            <MenuItem Header="{loc:StudioText CompareSchemas}" x:Name="CompareSchemasMenuItem">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionCompareIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="{loc:StudioText GeneratorSync}" x:Name="GeneratorSyncMenuItem">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionRefreshIcon}" />
+              </MenuItem.Icon>
             </MenuItem>
           </MenuItem>
           <MenuItem Header="{loc:StudioText HelpMenu}">

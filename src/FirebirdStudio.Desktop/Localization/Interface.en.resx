@@ -507,6 +507,35 @@
 Install and restart Firebird Studio to apply this update.</value></data>
   <data name="View" xml:space="preserve"><value>View</value></data>
   <data name="ViewMenu" xml:space="preserve"><value>_View</value></data>
+  <data name="ToolsMenu" xml:space="preserve"><value>_Tools</value></data>
+  <data name="GeneratorSync" xml:space="preserve"><value>Generator sync</value></data>
+  <data name="GeneratorSyncDatabase" xml:space="preserve"><value>Database connection</value></data>
+  <data name="GeneratorSyncScan" xml:space="preserve"><value>Scan generators</value></data>
+  <data name="GeneratorSyncColumn" xml:space="preserve"><value>Table and column</value></data>
+  <data name="GeneratorSyncHighest" xml:space="preserve"><value>Highest ID</value></data>
+  <data name="GeneratorSyncProposed" xml:space="preserve"><value>Proposed</value></data>
+  <data name="GeneratorSyncNext" xml:space="preserve"><value>Next ID</value></data>
+  <data name="GeneratorSyncStatus" xml:space="preserve"><value>Status</value></data>
+  <data name="GeneratorSyncConnect" xml:space="preserve"><value>Connect to a database to scan its generators.</value></data>
+  <data name="GeneratorSyncIntro" xml:space="preserve"><value>Scan a database to preview generator repairs with a margin of 10 IDs.</value></data>
+  <data name="GeneratorSyncScanning" xml:space="preserve"><value>Scanning generators…</value></data>
+  <data name="GeneratorSyncSummary" xml:space="preserve"><value>Generators ready to update: {0} of {1}.</value></data>
+  <data name="GeneratorSyncMaintenance" xml:space="preserve"><value>To apply changes, reconnect in Firebird single-user maintenance mode and scan again.</value></data>
+  <data name="GeneratorSyncConfirm" xml:space="preserve"><value>Advance the selected generator to the proposed value. This change takes effect immediately after Apply.</value></data>
+  <data name="GeneratorSyncApply" xml:space="preserve"><value>Apply update</value></data>
+  <data name="GeneratorSyncApplying" xml:space="preserve"><value>Rechecking and updating {0}…</value></data>
+  <data name="GeneratorSyncApplied" xml:space="preserve"><value>Verified {0} at {1}.</value></data>
+  <data name="GeneratorSyncReady" xml:space="preserve"><value>Ready to update</value></data>
+  <data name="GeneratorSyncUpToDate" xml:space="preserve"><value>Up to date</value></data>
+  <data name="GeneratorSyncEmptyTable" xml:space="preserve"><value>No IDs</value></data>
+  <data name="GeneratorSyncUnresolved" xml:space="preserve"><value>Review mapping</value></data>
+  <data name="GeneratorSyncUnsupportedColumn" xml:space="preserve"><value>Unsupported column</value></data>
+  <data name="GeneratorSyncOutOfRange" xml:space="preserve"><value>Out of range</value></data>
+  <data name="GeneratorSyncReadFailed" xml:space="preserve"><value>Read failed</value></data>
+  <data name="GeneratorSyncPreviewChanged" xml:space="preserve"><value>The mapping or values changed since the scan. Scan again to review the new values.</value></data>
+  <data name="GeneratorSyncVerificationFailed" xml:space="preserve"><value>The generator did not read back at the proposed value. Scan again before attempting another update.</value></data>
+  <data name="GeneratorSyncReadFailedMessage" xml:space="preserve"><value>Could not scan generators. {0}</value></data>
+  <data name="GeneratorSyncApplyFailed" xml:space="preserve"><value>The update could not be completed or verified. Scan again before retrying. {0}</value></data>
   <data name="ViewRelease" xml:space="preserve"><value>View release</value></data>
   <data name="WaitToClearHistory" xml:space="preserve"><value>Wait for the running query to finish before clearing query history.</value></data>
   <data name="WaitToClearResults" xml:space="preserve"><value>Wait for the running query to finish before clearing results.</value></data>

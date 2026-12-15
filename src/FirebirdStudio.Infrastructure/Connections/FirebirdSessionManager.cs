@@ -185,6 +185,28 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         UseAuxiliaryConnectionAsync(session.ProfileId, session,
             (connection, token) => connection.ReadSchemaSnapshotAsync(token), cancellationToken, cancelOnDisconnect: true);
 
+    public Task<GeneratorSyncPreview> PreviewGeneratorSyncAsync(ConnectionSessionInfo session, CancellationToken cancellationToken) =>
+        UseGeneratorSyncConnectionAsync(session, connection => connection.PreviewGeneratorSyncAsync(cancellationToken), cancellationToken);
+
+    public Task<GeneratorSyncResult> ApplyGeneratorSyncAsync(
+        ConnectionSessionInfo session, GeneratorSyncEntry preview, CancellationToken cancellationToken) =>
+        UseGeneratorSyncConnectionAsync(session, connection => connection.ApplyGeneratorSyncAsync(preview, cancellationToken), cancellationToken);
+
+    private async Task<TResult> UseGeneratorSyncConnectionAsync<TResult>(
+        ConnectionSessionInfo session, Func<IFirebirdProviderConnection, Task<TResult>> operation, CancellationToken cancellationToken)
+    {
+        // Single-user maintenance only permits the primary attachment. Serialize with editor writes and disconnects.
+        await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await operation(GetSqlSession(session.ProfileId, session).Connection).ConfigureAwait(false);
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
+    }
+
     public async Task<IReadOnlyList<DatabaseMetadataObject>> GetMetadataAsync(
         Guid profileId,
         CancellationToken cancellationToken = default)

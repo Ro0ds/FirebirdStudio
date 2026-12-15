@@ -7,6 +7,9 @@ namespace FirebirdStudio.Infrastructure.Connections.Provider;
 internal interface IFirebirdProviderConnection : IAsyncDisposable
 {
     Task<DatabaseSchemaSnapshot> ReadSchemaSnapshotAsync(CancellationToken cancellationToken);
+    Task<GeneratorSyncPreview> PreviewGeneratorSyncAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+    Task<GeneratorSyncResult> ApplyGeneratorSyncAsync(GeneratorSyncEntry preview, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
     Task OpenAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataCategoryAsync(string category, CancellationToken cancellationToken);
