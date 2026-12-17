@@ -134,6 +134,11 @@
             </MenuItem>
           </MenuItem>
           <MenuItem Header="{loc:StudioText ConnectionMenu}">
+            <MenuItem Header="{loc:StudioText RefreshAvailability}" x:Name="RefreshAvailabilityMenuItem" IsEnabled="False">
+              <MenuItem.Icon>
+                <PathIcon Classes="action-icon" Data="{StaticResource ActionRefreshIcon}" />
+              </MenuItem.Icon>
+            </MenuItem>
             <MenuItem Header="{loc:StudioText EditConnectionDialog}" x:Name="EditConnectionMenuItem" IsEnabled="False">
               <MenuItem.Icon>
                 <PathIcon Classes="action-icon" Data="{StaticResource ActionEditIcon}" />
@@ -332,6 +337,8 @@
                       <TextBlock Grid.Column="1" Classes="secondary" Classes.success="{Binding IsConnected}"
                                  Text="{Binding Status}" VerticalAlignment="Center" />
                     </Grid>
+                    <TextBlock Classes="secondary" Text="{Binding AvailabilityText}"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding AvailabilityDetails}" />
                     <StackPanel Classes="connection-details" Spacing="2">
                       <TextBlock Classes="secondary" Text="{Binding Endpoint}"
                                  TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Endpoint}" />
@@ -494,9 +501,19 @@
                   <Button x:Name="RollbackTransactionButton" Classes="action compact"
                           Content="{loc:StudioText RollbackTransaction}" IsEnabled="False" />
                 </StackPanel>
-                <TextBlock Grid.Column="1" x:Name="ConnectionStateText" Text="{loc:StudioText NotConnected}"
-                           Classes="secondary error" FontWeight="SemiBold" VerticalAlignment="Center"
-                           TextAlignment="Right" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}" />
+                <Grid Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="ConnectionStateText" Text="{loc:StudioText NotConnected}"
+                               Classes="secondary error" FontWeight="SemiBold"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding $self.Text}" />
+                    <TextBlock x:Name="DatabaseAvailabilityText" IsVisible="False" Classes="secondary"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <Button Grid.Column="1" x:Name="RefreshAvailabilityButton" Classes="action icon-only" IsEnabled="False"
+                          AutomationProperties.Name="{loc:StudioText RefreshAvailability}" ToolTip.Tip="{loc:StudioText RefreshAvailability}">
+                    <PathIcon Classes="action-icon" Data="{StaticResource ActionRefreshIcon}" />
+                  </Button>
+                </Grid>
               </Grid>
             </Border>
             <TabControl Grid.Row="1" x:Name="EditorTabs" Template="{StaticResource WorkspaceTabsTemplate}"

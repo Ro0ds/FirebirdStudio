@@ -506,6 +506,19 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="View" xml:space="preserve"><value>View</value></data>
   <data name="ViewMenu" xml:space="preserve"><value>_Exibir</value></data>
   <data name="ToolsMenu" xml:space="preserve"><value>_Ferramentas</value></data>
+  <data name="RefreshAvailability" xml:space="preserve"><value>Atualizar disponibilidade</value></data>
+  <data name="AvailabilityRefreshing" xml:space="preserve"><value>Verificando disponibilidade…</value></data>
+  <data name="AvailabilityLabel" xml:space="preserve"><value>Disponibilidade · {0}</value></data>
+  <data name="AvailabilityStale" xml:space="preserve"><value>Disponibilidade · {0} (desatualizada)</value></data>
+  <data name="AvailabilityDetails" xml:space="preserve"><value>{0} · {1} · {2}</value></data>
+  <data name="AvailabilityNotObserved" xml:space="preserve"><value>Disponibilidade ainda não verificada.</value></data>
+  <data name="AvailabilityModeUnknown" xml:space="preserve"><value>Desconhecida</value></data>
+  <data name="AvailabilityModeNormal" xml:space="preserve"><value>Normal</value></data>
+  <data name="AvailabilityModeMultiUser" xml:space="preserve"><value>Multiusuário</value></data>
+  <data name="AvailabilityModeSingleUser" xml:space="preserve"><value>Usuário único</value></data>
+  <data name="AvailabilityModeFullShutdown" xml:space="preserve"><value>Encerramento total</value></data>
+  <data name="AvailabilitySourceSql" xml:space="preserve"><value>Conexão SQL</value></data>
+  <data name="AvailabilitySourceServices" xml:space="preserve"><value>API de serviços</value></data>
   <data name="GeneratorSync" xml:space="preserve"><value>Sincronizar geradores</value></data>
   <data name="GeneratorSyncDatabase" xml:space="preserve"><value>Conexão com o banco</value></data>
   <data name="GeneratorSyncScan" xml:space="preserve"><value>Verificar geradores</value></data>

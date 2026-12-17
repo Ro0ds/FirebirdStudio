@@ -508,6 +508,19 @@ Install and restart Firebird Studio to apply this update.</value></data>
   <data name="View" xml:space="preserve"><value>View</value></data>
   <data name="ViewMenu" xml:space="preserve"><value>_View</value></data>
   <data name="ToolsMenu" xml:space="preserve"><value>_Tools</value></data>
+  <data name="RefreshAvailability" xml:space="preserve"><value>Refresh availability</value></data>
+  <data name="AvailabilityRefreshing" xml:space="preserve"><value>Checking availability…</value></data>
+  <data name="AvailabilityLabel" xml:space="preserve"><value>Availability · {0}</value></data>
+  <data name="AvailabilityStale" xml:space="preserve"><value>Availability · {0} (stale)</value></data>
+  <data name="AvailabilityDetails" xml:space="preserve"><value>{0} · {1} · {2}</value></data>
+  <data name="AvailabilityNotObserved" xml:space="preserve"><value>Availability has not been checked.</value></data>
+  <data name="AvailabilityModeUnknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="AvailabilityModeNormal" xml:space="preserve"><value>Normal</value></data>
+  <data name="AvailabilityModeMultiUser" xml:space="preserve"><value>Multi-user</value></data>
+  <data name="AvailabilityModeSingleUser" xml:space="preserve"><value>Single-user</value></data>
+  <data name="AvailabilityModeFullShutdown" xml:space="preserve"><value>Full shutdown</value></data>
+  <data name="AvailabilitySourceSql" xml:space="preserve"><value>SQL attachment</value></data>
+  <data name="AvailabilitySourceServices" xml:space="preserve"><value>Services API</value></data>
   <data name="GeneratorSync" xml:space="preserve"><value>Generator sync</value></data>
   <data name="GeneratorSyncDatabase" xml:space="preserve"><value>Database connection</value></data>
   <data name="GeneratorSyncScan" xml:space="preserve"><value>Scan generators</value></data>

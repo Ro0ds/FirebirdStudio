@@ -28,3 +28,8 @@ The automated TCP/IP scenario passed using Windows x64 test servers on Firebird 
 | Monitoring | Not implemented | Not implemented | Not implemented | Not implemented |
 
 Mark a feature supported for a version and connection mode after repeatable automated integration tests pass. The [TCP/IP integration guide](../../tests/README.md#real-firebird-tcpip-integration) explains how to run the same scenario on Firebird 5, 4, 3, and 2.5 using disposable databases.
+## Database availability verification
+
+DBM-00 verified the pinned Firebird .NET provider on Windows with Firebird 2.5.9, 3.0.6, 4.0.7, and 5.0.4 over TCP and embedded. `DatabaseShutdown2Async` with attachment draining moved disposable databases into Multi-user, Single-user, and Full shutdown. `DatabaseOnline2Async` moved them toward Normal. Header-page statistics from the Services API identified every mode, including Full shutdown, when SQL attachments were refused. On Firebird 5.0 an open transaction and an idle pooled attachment each blocked non-forced shutdown. After an interrupted TCP request, a fresh observation established the database mode. [Firebird Services API](https://firebirdsql.org/file/documentation/release_notes/html/en/2_5/rnfb25-apiods-api.html)
+
+DBM-01 exposes read-only availability. SQL observation uses `MON$SHUTDOWN_MODE` on the active attachment. The disconnected profile refresh uses `FbStatistical` with `HeaderPages`, including the isolated provider for the selected embedded engine. The parser reports Unknown if the output is incomplete, malformed, or contains unrecognized attributes. Delegated administrative roles and platforms outside the Windows fixture matrix remain unverified.

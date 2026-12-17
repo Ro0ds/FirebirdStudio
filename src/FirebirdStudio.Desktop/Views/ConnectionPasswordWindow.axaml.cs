@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using static FirebirdStudio.Desktop.Services.StudioText;
@@ -13,7 +14,8 @@ public sealed partial class ConnectionPasswordWindow : Window
     public ConnectionPasswordWindow(
         string connectionName,
         string? savedPassword = null,
-        string? credentialStoreNotice = null)
+        string? credentialStoreNotice = null,
+        bool forAvailability = false)
     {
         AvaloniaXamlLoader.Load(this);
         this.FindControl<TextBlock>("ConnectionNameText")!.Text = connectionName;
@@ -28,7 +30,16 @@ public sealed partial class ConnectionPasswordWindow : Window
             ? T("EnterUnsavedPassword")
             : T("SavedPasswordLoaded"));
 
-        this.FindControl<Button>("ConnectButton")!.Click += OnConnectClick;
+        var connect = this.FindControl<Button>("ConnectButton")!;
+        if (forAvailability)
+        {
+            Title = T("RefreshAvailability");
+            rememberPassword.IsVisible = false;
+            rememberPassword.IsChecked = false;
+            connect.Content = T("RefreshAvailability");
+            AutomationProperties.SetName(connect, T("RefreshAvailability"));
+        }
+        connect.Click += OnConnectClick;
         this.FindControl<Button>("CancelButton")!.Click += (_, _) => ClosePrompt();
         Closed += (_, _) => ClearPasswordInput();
     }

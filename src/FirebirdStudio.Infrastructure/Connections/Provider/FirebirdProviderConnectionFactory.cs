@@ -74,6 +74,13 @@ internal sealed partial class FirebirdProviderConnectionFactory : IFirebirdProvi
 
         public string ServerVersion => connection.ServerVersion;
 
+        public async Task<DatabaseAvailabilityMode> ReadAvailabilityModeAsync(CancellationToken cancellationToken)
+        {
+            await using var command = CreateCommand("SELECT CAST(MON$SHUTDOWN_MODE AS INTEGER) FROM MON$DATABASE");
+            var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            return FirebirdAvailability.FromSql(value is int mode ? mode : null);
+        }
+
         public async Task<IReadOnlyList<DatabaseMetadataObject>> ReadMetadataAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

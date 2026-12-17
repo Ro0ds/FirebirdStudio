@@ -185,6 +185,23 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         UseAuxiliaryConnectionAsync(session.ProfileId, session,
             (connection, token) => connection.ReadSchemaSnapshotAsync(token), cancellationToken, cancelOnDisconnect: true);
 
+    public Task<DatabaseAvailabilityObservation> ObserveAvailabilityAsync(ConnectionSessionInfo session, CancellationToken cancellationToken = default) =>
+        FirebirdAvailability.ObserveAsync(DatabaseAvailabilitySource.Sql, async () =>
+        {
+            await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await GetSqlSession(session.ProfileId, session).Connection.ReadAvailabilityModeAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            finally { _operationGate.Release(); }
+        }, cancellationToken);
+
+    public Task<DatabaseAvailabilityObservation> ObserveAvailabilityAsync(ConnectionProfile profile, string password,
+        CancellationToken cancellationToken = default) =>
+        FirebirdAvailability.ObserveAsync(DatabaseAvailabilitySource.Services,
+            () => FirebirdAvailability.ReadServicesAsync(profile, password, cancellationToken), cancellationToken);
+
     public Task<GeneratorSyncPreview> PreviewGeneratorSyncAsync(ConnectionSessionInfo session, CancellationToken cancellationToken) =>
         UseGeneratorSyncConnectionAsync(session, connection => connection.PreviewGeneratorSyncAsync(cancellationToken), cancellationToken);
 

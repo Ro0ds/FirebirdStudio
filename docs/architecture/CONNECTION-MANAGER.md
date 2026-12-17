@@ -98,3 +98,9 @@ The desktop can now open and close long-lived provider connections through `Fire
 The session manager receives the password from the desktop prompt. The prompt can be prefilled from the OS credential store and offers an opt-in remember setting. The provider connection string necessarily holds the password in process memory while the connection is active; the OS credential store protects data at rest but does not protect against processes running as the same OS user.
 
 The session abstraction exposes dedicated contracts for metadata reads, paged metadata reads, and SQL execution while keeping provider types out of Application and Core. It still does not expose a public raw provider connection. Unit tests do not connect to a real Firebird server; server-version-specific and native keyring integration tests remain required.
+
+## Database availability
+
+The Database Connections explorer and the selected database status display report availability independently of the app's connection status. A connected database is observed through `MON$DATABASE` when the session opens and when you choose **Connection → Refresh availability** or the refresh icon beside its status. To check a disconnected profile, use the same command and confirm its Firebird credentials. Studio reads a header through the Services API without opening a SQL session or changing stored credentials.
+
+The display reports Normal, Multi-user, Single-user, Full shutdown, or Unknown. Hover over it to see the observation source and local timestamp. A verified observation becomes stale after five minutes, and an SQL observation becomes stale when its session ends. A failed read or an incomplete or unrecognized header displays Unknown. Saved profiles start at Unknown and are checked on demand.

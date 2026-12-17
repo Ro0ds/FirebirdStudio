@@ -7,6 +7,7 @@ namespace FirebirdStudio.Infrastructure.Connections.Provider;
 internal interface IFirebirdProviderConnection : IAsyncDisposable
 {
     Task<DatabaseSchemaSnapshot> ReadSchemaSnapshotAsync(CancellationToken cancellationToken);
+    Task<DatabaseAvailabilityMode> ReadAvailabilityModeAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     Task<GeneratorSyncPreview> PreviewGeneratorSyncAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     Task<GeneratorSyncResult> ApplyGeneratorSyncAsync(GeneratorSyncEntry preview, CancellationToken cancellationToken) =>
         throw new NotSupportedException();

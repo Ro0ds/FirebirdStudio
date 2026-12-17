@@ -19,10 +19,13 @@ internal static class FirebirdDbConnectionFactory
         if (options.ServerType != FbServerType.Embedded)
             return new FbConnection(connectionString);
 
-        var provider = EmbeddedProviders.GetOrAdd(options.ClientLibrary,
-            library => new Lazy<Type>(() => LoadEmbeddedProvider(library))).Value;
-        return (DbConnection)Activator.CreateInstance(provider, connectionString)!;
+        return (DbConnection)Activator.CreateInstance(GetEmbeddedProvider(options.ClientLibrary), connectionString)!;
     }
+
+    internal static Assembly GetEmbeddedProviderAssembly(string library) => GetEmbeddedProvider(library).Assembly;
+
+    private static Type GetEmbeddedProvider(string library) => EmbeddedProviders.GetOrAdd(library,
+        path => new Lazy<Type>(() => LoadEmbeddedProvider(path))).Value;
 
     public static async Task<string?> ReadCommandPlanAsync(DbCommand command, CancellationToken cancellationToken)
     {

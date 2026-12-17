@@ -243,6 +243,7 @@ public sealed partial class MainWindow : Window
         _queryQueueButton.Click += async (_, _) => await ShowQueryQueueAsync();
         _queryQueueMenuItem.Click += async (_, _) => await ShowQueryQueueAsync();
         _queryProgressTimer.Tick += (_, _) => UpdateSqlProgress();
+        InitializeDatabaseAvailability();
         _connectionStateText = this.FindControl<TextBlock>("ConnectionStateText")!;
         _currentVersion = GitHubReleaseChecker.NormalizeVersion(
             typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 1, 0));
@@ -1120,6 +1121,9 @@ public sealed partial class MainWindow : Window
 
             if (result.Succeeded)
             {
+                if (result.Session is { } session && _connectionItems.FirstOrDefault(row => row.Profile.Id == profile.Id) is { } row)
+                    await ObserveAvailabilityAsync(row, session);
+
                 if (SelectedConnection?.Id == profile.Id)
                 {
                     _statusText.Text = T("ConnectedLoadingObjects");
@@ -1300,6 +1304,7 @@ public sealed partial class MainWindow : Window
         var hasActiveSession = isConnected || selected is null && sessions.Count > 0;
         _connectionStateText.Classes.Set("error", !hasActiveSession);
         _connectionStateText.Classes.Set("success", hasActiveSession);
+        UpdateDatabaseAvailabilityStatus();
     }
 
     private async void OnRefreshMetadataClick(object? sender, RoutedEventArgs e)
