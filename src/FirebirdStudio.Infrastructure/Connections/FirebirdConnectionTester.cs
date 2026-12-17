@@ -7,7 +7,7 @@ using FirebirdStudio.Core.Connections;
 
 namespace FirebirdStudio.Infrastructure.Connections;
 
-public sealed class FirebirdConnectionTester : IFirebirdConnectionTester
+public sealed class FirebirdConnectionTester(DatabaseOperationCoordinator? administration = null) : IFirebirdConnectionTester
 {
     public async Task<ConnectionTestResult> TestAsync(
         ConnectionProfile profile,
@@ -29,6 +29,9 @@ public sealed class FirebirdConnectionTester : IFirebirdConnectionTester
         }
 
         diagnostics.AppendLine("[Profile validation] Passed");
+        using var work = administration?.TryBeginWork(profile, DatabaseWorkKind.Attachment);
+        if (administration is not null && work is null)
+            return new ConnectionTestResult(false, "An administrative request has reserved this database.");
         var currentStage = "DNS resolution";
 
         try

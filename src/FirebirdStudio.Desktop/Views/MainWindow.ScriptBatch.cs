@@ -83,8 +83,8 @@ public sealed partial class MainWindow
                 return;
             }
 
-            foreach (var entry in plan)
-                editor.Pending.AddLast(scripts[entry]);
+            if (!TryQueueSql(editor, plan.Select(entry => scripts[entry]).ToArray()))
+                return;
             SelectSqlOutputTab(editor, showMessages: true);
         }
         catch (Exception exception)

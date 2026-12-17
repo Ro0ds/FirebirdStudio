@@ -18,6 +18,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
     private readonly object _parallelSync = new();
     private readonly ConcurrentDictionary<Guid, ActiveSession> _sessions = new();
     private readonly IFirebirdProviderConnectionFactory _connectionFactory;
+    private readonly DatabaseOperationCoordinator _administration;
     private bool _disposed;
 
     public FirebirdSessionManager()
@@ -25,9 +26,16 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
     {
     }
 
-    internal FirebirdSessionManager(IFirebirdProviderConnectionFactory connectionFactory)
+    public FirebirdSessionManager(DatabaseOperationCoordinator administration)
+        : this(new FirebirdProviderConnectionFactory(), administration)
+    {
+    }
+
+    internal FirebirdSessionManager(IFirebirdProviderConnectionFactory connectionFactory,
+        DatabaseOperationCoordinator? administration = null)
     {
         _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
+        _administration = administration ?? new DatabaseOperationCoordinator();
     }
 
     public async Task<ConnectionSessionResult> ConnectAsync(
@@ -46,6 +54,9 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                 $"[Profile validation] Failed{Environment.NewLine}{validationMessage}");
         }
 
+        using var work = _administration.TryBeginWork(profile, DatabaseWorkKind.Attachment);
+        if (work is null)
+            return new ConnectionSessionResult(false, null, "An administrative request has reserved this database.");
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -71,7 +82,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                     DateTimeOffset.UtcNow);
 
                 var browseConnectionString = FirebirdConnectionStringFactory.Build(profile, password, poolingOverride: false);
-                if (!_sessions.TryAdd(profile.Id, new ActiveSession(connection, info, browseConnectionString)))
+                if (!_sessions.TryAdd(profile.Id, new ActiveSession(connection, info, browseConnectionString, profile)))
                     throw new InvalidOperationException("A session for this connection profile was opened concurrently.");
 
                 // Ownership transfers to the active-session dictionary after a successful add.
@@ -130,12 +141,16 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         if (profileId == Guid.Empty)
             throw new ArgumentException("A valid connection profile identifier is required.", nameof(profileId));
 
+        using var work = _sessions.TryGetValue(profileId, out var existing)
+            ? BeginWork(existing.Profile, DatabaseWorkKind.Attachment) : null;
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_sessions.TryGetValue(profileId, out var session))
             {
+                using var replacement = ReferenceEquals(existing, session)
+                    ? null : BeginWork(session.Profile, DatabaseWorkKind.Attachment);
                 Task parallelCompletion;
                 lock (_parallelSync)
                 {
@@ -181,12 +196,19 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             .OrderBy(session => session.ProfileName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
+    public DatabaseOperationCoordinator.Work? TryTrackSessionWork(ConnectionSessionInfo session, DatabaseWorkKind kind) =>
+        _sessions.TryGetValue(session.ProfileId, out var current) && current.Info == session && !current.IsClosing
+            ? _administration.TryBeginWork(current.Profile, kind) : null;
+
     public Task<DatabaseSchemaSnapshot> GetSchemaSnapshotAsync(ConnectionSessionInfo session, CancellationToken cancellationToken) =>
         UseAuxiliaryConnectionAsync(session.ProfileId, session,
             (connection, token) => connection.ReadSchemaSnapshotAsync(token), cancellationToken, cancelOnDisconnect: true);
 
-    public Task<DatabaseAvailabilityObservation> ObserveAvailabilityAsync(ConnectionSessionInfo session, CancellationToken cancellationToken = default) =>
-        FirebirdAvailability.ObserveAsync(DatabaseAvailabilitySource.Sql, async () =>
+    public async Task<DatabaseAvailabilityObservation> ObserveAvailabilityAsync(ConnectionSessionInfo session, CancellationToken cancellationToken = default)
+    {
+        var target = GetSqlSession(session.ProfileId, session).Profile;
+        using var work = BeginWork(target, DatabaseWorkKind.Auxiliary);
+        var observation = await FirebirdAvailability.ObserveAsync(DatabaseAvailabilitySource.Sql, async () =>
         {
             await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -195,12 +217,20 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                     .ConfigureAwait(false);
             }
             finally { _operationGate.Release(); }
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
+        _administration.RecordAvailability(target, observation);
+        return observation;
+    }
 
-    public Task<DatabaseAvailabilityObservation> ObserveAvailabilityAsync(ConnectionProfile profile, string password,
-        CancellationToken cancellationToken = default) =>
-        FirebirdAvailability.ObserveAsync(DatabaseAvailabilitySource.Services,
-            () => FirebirdAvailability.ReadServicesAsync(profile, password, cancellationToken), cancellationToken);
+    public async Task<DatabaseAvailabilityObservation> ObserveAvailabilityAsync(ConnectionProfile profile, string password,
+        CancellationToken cancellationToken = default)
+    {
+        using var work = BeginWork(profile, DatabaseWorkKind.Auxiliary);
+        var observation = await FirebirdAvailability.ObserveAsync(DatabaseAvailabilitySource.Services,
+            () => FirebirdAvailability.ReadServicesAsync(profile, password, cancellationToken), cancellationToken).ConfigureAwait(false);
+        _administration.RecordAvailability(profile, observation);
+        return observation;
+    }
 
     public Task<GeneratorSyncPreview> PreviewGeneratorSyncAsync(ConnectionSessionInfo session, CancellationToken cancellationToken) =>
         UseGeneratorSyncConnectionAsync(session, connection => connection.PreviewGeneratorSyncAsync(cancellationToken), cancellationToken);
@@ -212,6 +242,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
     private async Task<TResult> UseGeneratorSyncConnectionAsync<TResult>(
         ConnectionSessionInfo session, Func<IFirebirdProviderConnection, Task<TResult>> operation, CancellationToken cancellationToken)
     {
+        using var work = BeginWork(GetSqlSession(session.ProfileId, session).Profile, DatabaseWorkKind.Auxiliary);
         // Single-user maintenance only permits the primary attachment. Serialize with editor writes and disconnects.
         await _operationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -349,11 +380,15 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
     private async Task<T> BrowseAsync<T>(Guid profileId, string offlineMessage,
         Func<IFirebirdProviderConnection, Task<T>> read, CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_sessions.TryGetValue(profileId, out var expected))
+            throw new InvalidOperationException(offlineMessage);
+        using var work = BeginWork(expected.Profile, DatabaseWorkKind.Auxiliary);
         await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_sessions.TryGetValue(profileId, out var session))
+            if (!_sessions.TryGetValue(profileId, out var session) || !ReferenceEquals(expected, session))
                 throw new InvalidOperationException(offlineMessage);
 
             // This attempt must not wait. Disconnect and disposal hold the primary gate before taking the browse gate.
@@ -412,6 +447,9 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         if (string.IsNullOrWhiteSpace(sql))
             throw new ArgumentException("SQL text cannot be empty.", nameof(sql));
 
+        var admitted = GetSqlSession(profileId, expectedSession);
+        using var work = BeginWork(admitted.Profile, DatabaseWorkKind.RunningSql);
+        expectedSession = admitted.Info;
         if (allowParallel)
         {
             if (!_operationGate.Wait(0, cancellationToken))
@@ -445,21 +483,28 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         return session;
     }
 
+    private DatabaseOperationCoordinator.Work BeginWork(ConnectionProfile profile, DatabaseWorkKind kind) =>
+        _administration.TryBeginWork(profile, kind) ??
+        throw new InvalidOperationException("An administrative request has reserved this database.");
+
     private async Task<TResult> UseAuxiliaryConnectionAsync<TResult>(Guid profileId, ConnectionSessionInfo? expectedSession,
         Func<IFirebirdProviderConnection, CancellationToken, Task<TResult>> execute,
-        CancellationToken cancellationToken, bool cancelOnDisconnect = false)
+        CancellationToken cancellationToken, bool cancelOnDisconnect = false, DatabaseWorkKind kind = DatabaseWorkKind.Auxiliary)
     {
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ActiveSession session;
         CancellationTokenSource? sessionCancellation;
+        DatabaseOperationCoordinator.Work work;
         lock (_parallelSync)
         {
             session = GetSqlSession(profileId, expectedSession);
+            work = BeginWork(session.Profile, kind);
             sessionCancellation = !cancelOnDisconnect ? null :
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.AuxiliaryExecutionCancellation.Token);
             session.ParallelQueries.Add(completed.Task);
         }
 
+        using var admission = work;
         using var executionLifetime = sessionCancellation;
         cancellationToken = executionLifetime?.Token ?? cancellationToken;
         try
@@ -503,7 +548,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             : UseAuxiliaryConnectionAsync(session.ProfileId, session,
                 (connection, token) => ExecuteCommandsAsync(connection.ExecuteSqlAsync, token,
                     hasBoundaries ? connection.BeginEditorTransaction : null),
-                cancellationToken, cancelOnDisconnect: true);
+                cancellationToken, cancelOnDisconnect: true, kind: DatabaseWorkKind.RunningSql);
 
         async Task<SqlExecutionResult> ExecuteCommandsAsync(
             Func<string, IReadOnlyDictionary<string, object?>?, CancellationToken, Task<SqlExecutionResult>> execute,
@@ -587,7 +632,7 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
                     try { await lease.Completion.WaitAsync(lifetime).ConfigureAwait(false); }
                     finally { await lease.ShutdownAsync().ConfigureAwait(false); }
                     return true;
-                }, CancellationToken.None, cancelOnDisconnect: true).ConfigureAwait(false);
+                }, CancellationToken.None, cancelOnDisconnect: true, kind: DatabaseWorkKind.ManualTransaction).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
@@ -646,9 +691,11 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
         }
     }
 
-    private sealed class ActiveSession(IFirebirdProviderConnection connection, ConnectionSessionInfo info, string browseConnectionString)
+    private sealed class ActiveSession(IFirebirdProviderConnection connection, ConnectionSessionInfo info, string browseConnectionString,
+        ConnectionProfile profile)
     {
         public IFirebirdProviderConnection Connection { get; } = connection;
+        public ConnectionProfile Profile { get; } = profile;
         public ConnectionSessionInfo Info { get; } = info;
         public string AuxiliaryConnectionString { get; } = browseConnectionString;
         public HashSet<Task> ParallelQueries { get; } = [];

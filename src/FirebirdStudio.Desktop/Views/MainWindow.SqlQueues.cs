@@ -55,6 +55,7 @@ public sealed partial class MainWindow
         public Task CancellationRequest { get; set; } = Task.CompletedTask;
         public DateTimeOffset StartedAt { get; set; }
         public long StartTimestamp { get; set; }
+        public DatabaseOperationCoordinator.Work? Admission { get; set; }
     }
 
     private SqlEditorState _displayedSqlEditor = null!;
@@ -130,11 +131,32 @@ public sealed partial class MainWindow
             _resultsMessagesTabs.SelectedItem = showMessages ? _messagesTab : _resultsTab;
     }
 
+    private readonly DatabaseOperationCoordinator _databaseOperations = new();
+
+    private bool TryQueueSql(SqlEditorState editor, IReadOnlyList<QueuedSqlExecution> requests)
+    {
+        foreach (var request in requests)
+        {
+            request.Admission = _sessionManager.TryTrackSessionWork(request.Session, DatabaseWorkKind.QueuedSql);
+            if (request.Admission is null)
+            {
+                foreach (var acquired in requests)
+                    acquired.Admission?.Dispose();
+                ShowFooterNotification(T("AdministrativeDatabaseReserved"), "warning");
+                return false;
+            }
+        }
+        foreach (var request in requests)
+            editor.Pending.AddLast(request);
+        return true;
+    }
+
     private async Task RunSqlQueueAsync(SqlEditorState editor)
     {
         while (editor.Pending.First is { } first)
         {
             var request = first.Value;
+            using var admission = request.Admission;
             editor.Pending.RemoveFirst();
             var unmet = request.Prerequisites.Where(prerequisite => !prerequisite.Succeeded).ToArray();
             if (unmet.Length > 0)
@@ -151,6 +173,7 @@ public sealed partial class MainWindow
                 continue;
             }
 
+            admission?.MarkSqlRunning();
             await ExecuteQueuedSqlAsync(editor, request);
         }
     }
@@ -241,8 +264,12 @@ public sealed partial class MainWindow
         {
             if (ReferenceEquals(editor.Running, request))
                 RequestQueryCancellation(editor);
-            else if (editor.Pending.Remove(request) && request.BatchFileName is { } fileName)
-                AddMessage("Information", fileName, T("QueryCancelledStatus"), editor);
+            else if (editor.Pending.Remove(request))
+            {
+                request.Admission?.Dispose();
+                if (request.BatchFileName is { } fileName)
+                    AddMessage("Information", fileName, T("QueryCancelledStatus"), editor);
+            }
             UpdateSqlQueue();
         });
     }
@@ -267,8 +294,11 @@ public sealed partial class MainWindow
     private void CancelPendingQueries(SqlEditorState editor)
     {
         foreach (var request in editor.Pending)
+        {
+            request.Admission?.Dispose();
             if (request.BatchFileName is { } fileName)
                 AddMessage("Information", fileName, T("QueryCancelledStatus"), editor);
+        }
         editor.Pending.Clear();
     }
 

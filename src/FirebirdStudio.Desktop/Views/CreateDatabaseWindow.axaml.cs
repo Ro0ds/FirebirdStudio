@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
+using FirebirdStudio.Application.Connections;
 using FirebirdStudio.Core.Connections;
 using FirebirdStudio.Desktop.Services;
 using FirebirdStudio.Infrastructure.Connections;
@@ -12,16 +13,19 @@ internal sealed record CreatedDatabase(string Path, ConnectionProfile? NewProfil
 internal sealed partial class CreateDatabaseWindow : Window
 {
     private readonly EmbeddedFirebirdInstaller _engines;
+    private readonly DatabaseOperationCoordinator _databaseOperations;
     private readonly ConnectionProfile? _active;
     private string? _activePassword;
     private bool _creating;
     private CancellationTokenSource? _download;
 
-    public CreateDatabaseWindow(ConnectionProfile? active, string? version, string? password, EmbeddedFirebirdInstaller engines)
+    public CreateDatabaseWindow(ConnectionProfile? active, string? version, string? password,
+        DatabaseOperationCoordinator databaseOperations, EmbeddedFirebirdInstaller engines)
     {
         _active = active;
         _activePassword = password;
         _engines = engines;
+        _databaseOperations = databaseOperations;
         InitializeComponent();
 
         var embeddedAvailable = EmbeddedFirebirdInstaller.IsSupported;
@@ -131,6 +135,13 @@ internal sealed partial class CreateDatabaseWindow : Window
         if (errors.Count > 0)
         {
             SetStatus(string.Join(Environment.NewLine, errors), error: true);
+            return;
+        }
+
+        using var admission = _databaseOperations.TryBeginWork(target, DatabaseWorkKind.Attachment);
+        if (admission is null)
+        {
+            SetStatus(T("AdministrativeDatabaseReserved"), error: true);
             return;
         }
 

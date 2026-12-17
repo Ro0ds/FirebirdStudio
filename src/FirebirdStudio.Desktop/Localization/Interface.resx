@@ -514,6 +514,7 @@ Instale a atualização e reinicie o Firebird Studio para aplicá-la.</value></d
   <data name="AvailabilityNotObserved" xml:space="preserve"><value>Disponibilidade ainda não verificada.</value></data>
   <data name="AvailabilityModeUnknown" xml:space="preserve"><value>Desconhecida</value></data>
   <data name="AvailabilityModeNormal" xml:space="preserve"><value>Normal</value></data>
+  <data name="AdministrativeDatabaseReserved" xml:space="preserve"><value>Uma solicitação administrativa reservou este banco de dados.</value></data>
   <data name="AvailabilityModeMultiUser" xml:space="preserve"><value>Multiusuário</value></data>
   <data name="AvailabilityModeSingleUser" xml:space="preserve"><value>Usuário único</value></data>
   <data name="AvailabilityModeFullShutdown" xml:space="preserve"><value>Encerramento total</value></data>

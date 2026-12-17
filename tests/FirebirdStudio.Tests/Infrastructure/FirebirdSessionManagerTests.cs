@@ -446,6 +446,82 @@ public sealed class FirebirdSessionManagerTests
         }
     }
 
+    [Fact]
+    public async Task AdministrativeReservationUsesLiveSessionWorkAndBlocksOnlyItsDatabase()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new DatabaseOperationCoordinator();
+        var factory = new FakeConnectionFactory { SqlRelease = release };
+        await using var manager = new FirebirdSessionManager(factory, coordinator);
+        var ct = TestContext.Current.CancellationToken;
+        var profile = TestProfile.Create();
+        var second = profile with { Id = Guid.NewGuid(), Database = profile.Database + "-other" };
+        Assert.True((await manager.ConnectAsync(profile, "test-password", ct)).Succeeded);
+        Assert.True((await manager.ConnectAsync(second, "test-password", ct)).Succeeded);
+
+        var request = coordinator.Enqueue(profile with { Id = Guid.NewGuid() }, DatabaseAvailabilityMode.FullShutdown);
+        var beforeSql = Assert.IsType<DatabaseOperationCoordinator.Confirmation>(coordinator.Inspect(request).Confirmation);
+        Assert.True(coordinator.TryApprove(request, beforeSql));
+        var sql = manager.ExecuteSqlAsync(profile.Id, "SELECT 1 FROM RDB$DATABASE", ct);
+        var independentSql = manager.ExecuteSqlAsync(second.Id, "SELECT 1 FROM RDB$DATABASE", ct);
+        try
+        {
+            Assert.Equal(DatabaseWorkKind.RunningSql, Assert.Single(coordinator.Inspect(request).Blockers));
+            Assert.False(coordinator.TryReserve(request, beforeSql));
+            Assert.False(sql.IsCompleted);
+            // The existing primary provider gate still serializes nonparallel SQL across profiles.
+            Assert.False(independentSql.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(sql, independentSql).WaitAsync(TimeSpan.FromSeconds(3), ct);
+        }
+
+        var fresh = Assert.IsType<DatabaseOperationCoordinator.Confirmation>(coordinator.Inspect(request).Confirmation);
+        Assert.True(coordinator.TryApprove(request, fresh));
+        Assert.True(coordinator.TryReserve(request, fresh));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.GetMetadataAsync(profile.Id, ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.DisconnectAsync(profile.Id, ct));
+        await manager.ExecuteSqlAsync(second.Id, "SELECT 1 FROM RDB$DATABASE", ct);
+        Assert.All(factory.CreatedConnections, connection => Assert.False(connection.IsDisposed));
+        coordinator.Cancel(request);
+        await manager.GetMetadataAsync(profile.Id, ct);
+    }
+
+    [Fact]
+    public async Task AuxiliarySnapshotAndManualTransactionKeepAdministrationWaiting()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new DatabaseOperationCoordinator();
+        var factory = new FakeConnectionFactory { SnapshotRelease = release };
+        await using var manager = new FirebirdSessionManager(factory, coordinator);
+        var ct = TestContext.Current.CancellationToken;
+        var profile = TestProfile.Create();
+        var connected = await manager.ConnectAsync(profile, "test-password", ct);
+        var session = Assert.IsType<ConnectionSessionInfo>(connected.Session);
+        var request = coordinator.Enqueue(profile, DatabaseAvailabilityMode.SingleUser);
+        var snapshot = manager.GetSchemaSnapshotAsync(session, ct);
+        try
+        {
+            Assert.Equal(DatabaseWorkKind.Auxiliary, Assert.Single(coordinator.Inspect(request).Blockers));
+            coordinator.Cancel(request);
+            Assert.False(snapshot.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await snapshot.WaitAsync(TimeSpan.FromSeconds(3), ct);
+        }
+
+        await using var transaction = await manager.OpenEditorTransactionAsync(session, ct);
+        var pending = coordinator.Enqueue(profile, DatabaseAvailabilityMode.FullShutdown);
+        Assert.Equal(DatabaseWorkKind.ManualTransaction, Assert.Single(coordinator.Inspect(pending).Blockers));
+        coordinator.Cancel(pending);
+        Assert.True(transaction.IsOpen);
+        await transaction.FinishAsync(commit: false);
+    }
+
     private sealed class FakeConnectionFactory : IFirebirdProviderConnectionFactory
     {
         public List<FakeConnection> CreatedConnections { get; } = [];
@@ -456,6 +532,7 @@ public sealed class FirebirdSessionManagerTests
         public bool BlockOpenUntilCancelled { get; init; }
         public TaskCompletionSource? SqlRelease { get; init; }
         public TaskCompletionSource? ParallelSqlRelease { get; init; }
+        public TaskCompletionSource? SnapshotRelease { get; init; }
         public IReadOnlyList<DatabaseMetadataObject> Metadata { get; set; } = [];
         public TaskCompletionSource OpenStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -473,8 +550,14 @@ public sealed class FirebirdSessionManagerTests
 
     private sealed class FakeConnection(FakeConnectionFactory owner) : IFirebirdProviderConnection
     {
-        public Task<DatabaseSchemaSnapshot> ReadSchemaSnapshotAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new DatabaseSchemaSnapshot([]));
+        public async Task<DatabaseSchemaSnapshot> ReadSchemaSnapshotAsync(CancellationToken cancellationToken)
+        {
+            if (owner.SnapshotRelease is { } release)
+                await release.Task.WaitAsync(cancellationToken);
+            return new DatabaseSchemaSnapshot([]);
+        }
+
+        public ISqlEditorTransaction BeginEditorTransaction() => new FakeEditorTransaction();
         public bool IsDisposed { get; private set; }
         public int DisposeAttempts { get; private set; }
         public Exception? DisposeException { get; set; } = owner.DisposeException;
@@ -575,5 +658,23 @@ public sealed class FirebirdSessionManagerTests
             IsDisposed = true;
             return ValueTask.CompletedTask;
         }
+    }
+
+    private sealed class FakeEditorTransaction : ISqlEditorTransaction
+    {
+        public bool IsOpen { get; private set; } = true;
+        public Task<SqlExecutionResult> ExecuteAsync(string sql, IReadOnlyDictionary<string, object?>? parameters,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<SqlExecutionResult> ReadPagesAsync(string sql, IReadOnlyDictionary<string, object?>? parameters, int pageSize,
+            Func<SqlExecutionResult, CancellationToken, Task<bool>> continueAfterPage, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<bool> StageTableRecordDeletionAsync(string tableName, TableRecord original, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task FinishAsync(bool commit)
+        {
+            IsOpen = false;
+            return Task.CompletedTask;
+        }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

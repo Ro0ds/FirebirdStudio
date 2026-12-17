@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     private PendingRecordDeletion? _pendingRecordDeletion;
     private bool _stagingRecordDeletion;
     private bool _finishingRecordDeletion;
+    private DatabaseOperationCoordinator.Work? _destructiveAdmission;
 
     private bool CanStageDeletion()
     {
@@ -26,10 +27,21 @@ public sealed partial class MainWindow
         return false;
     }
 
+    private bool TryAdmitDestructiveOperation(ConnectionSessionInfo session)
+    {
+        if (!CanStageDeletion())
+            return false;
+        _destructiveAdmission = _sessionManager.TryTrackSessionWork(session, DatabaseWorkKind.StagedDestruction);
+        if (_destructiveAdmission is not null)
+            return true;
+        ShowFooterNotification(T("AdministrativeDatabaseReserved"), "warning");
+        return false;
+    }
+
     private async Task<RecordDeletionOutcome> ConfirmAndStageRecordDeletionAsync(
         ConnectionSessionInfo session, string table, TableRecord record)
     {
-        if (!CanStageDeletion())
+        if (!TryAdmitDestructiveOperation(session))
             return RecordDeletionOutcome.Cancelled;
 
         var key = string.Join(" · ", record.Key.Columns.Zip(record.Key.Values, (column, value) => $"{column} = {value}"));
@@ -73,6 +85,7 @@ public sealed partial class MainWindow
         finally
         {
             _stagingRecordDeletion = false;
+            UpdatePendingRecordDeletionBanner();
         }
     }
 
@@ -84,6 +97,12 @@ public sealed partial class MainWindow
         if (_pendingColumnDrop is { } columnDrop && !_finishingRecordDeletion &&
             !_sessionManager.GetActiveSessions().Contains(columnDrop.Session))
             _pendingColumnDrop = null;
+
+        if (_pendingRecordDeletion is null && _pendingColumnDrop is null && !_stagingRecordDeletion && !_finishingRecordDeletion)
+        {
+            _destructiveAdmission?.Dispose();
+            _destructiveAdmission = null;
+        }
 
         PendingDeletionBanner.IsVisible = _pendingRecordDeletion is not null || _pendingColumnDrop is not null;
         var canFinish = !_finishingRecordDeletion &&

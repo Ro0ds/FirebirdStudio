@@ -144,7 +144,7 @@ public sealed partial class MainWindow : Window
 
         var repository = new JsonConnectionProfileRepository();
         _profileManager = new ConnectionProfileManager(repository);
-        _sessionManager = new FirebirdSessionManager();
+        _sessionManager = new FirebirdSessionManager(_databaseOperations);
         _credentialStore = new LatchkeySecureCredentialStore();
 
         _connectionsList = this.FindControl<ListBox>("ConnectionsList")!;
@@ -850,7 +850,7 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        var result = await new CreateDatabaseWindow(session is null ? null : source, session?.ServerVersion, savedPassword,
+        var result = await new CreateDatabaseWindow(session is null ? null : source, session?.ServerVersion, savedPassword, _databaseOperations,
                 ((App)Avalonia.Application.Current!).EmbeddedEngines)
             .ShowDialog<CreatedDatabase?>(this);
         if (result is null)
@@ -884,7 +884,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ShowConnectionEditorAsync(ConnectionProfile profile)
     {
-        var editor = new ConnectionEditorWindow(profile, _profileManager, new FirebirdConnectionTester());
+        var editor = new ConnectionEditorWindow(profile, _profileManager, new FirebirdConnectionTester(_databaseOperations));
         await editor.ShowDialog(this);
 
         if (editor.SavedProfile is not { } savedProfile)
@@ -1183,6 +1183,15 @@ public sealed partial class MainWindow : Window
 
     private async Task DisconnectProfileAsync(ConnectionProfile profile, bool fromDoubleClick = false)
     {
+        var activeSession = _sessionManager.GetActiveSessions().FirstOrDefault(session => session.ProfileId == profile.Id);
+        if (activeSession is null)
+            return;
+        using var admission = _sessionManager.TryTrackSessionWork(activeSession, DatabaseWorkKind.Attachment);
+        if (admission is null)
+        {
+            ShowFooterNotification(T("AdministrativeDatabaseReserved"), "warning");
+            return;
+        }
         if (!_pendingConnectionChanges.Add(profile.Id))
             return;
 
@@ -2028,10 +2037,11 @@ public sealed partial class MainWindow : Window
         if (_sqlQueueClosed || editor.IsClosing || editor.FinishingTransaction || !_sqlEditors.Contains(editor))
             return;
 
-        editor.Pending.AddLast(new QueuedSqlExecution(session, sql, parameterValues)
+        if (!TryQueueSql(editor, [new QueuedSqlExecution(session, sql, parameterValues)
         {
             Script = script is null ? null : BindScriptCommands(script, parameterValues)
-        });
+        }]))
+            return;
         await StartSqlQueueAsync(editor);
     }
 

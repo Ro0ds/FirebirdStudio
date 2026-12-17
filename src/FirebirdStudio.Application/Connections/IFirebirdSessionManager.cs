@@ -57,6 +57,7 @@ public interface IFirebirdSessionManager
     Task DisconnectAsync(Guid profileId, CancellationToken cancellationToken = default);
 
     IReadOnlyList<ConnectionSessionInfo> GetActiveSessions();
+    DatabaseOperationCoordinator.Work? TryTrackSessionWork(ConnectionSessionInfo session, DatabaseWorkKind kind);
     Task<DatabaseAvailabilityObservation> ObserveAvailabilityAsync(ConnectionSessionInfo session, CancellationToken cancellationToken = default);
     Task<DatabaseAvailabilityObservation> ObserveAvailabilityAsync(ConnectionProfile profile, string password, CancellationToken cancellationToken = default);
 

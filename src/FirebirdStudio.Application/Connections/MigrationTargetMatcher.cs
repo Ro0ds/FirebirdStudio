@@ -4,10 +4,11 @@ namespace FirebirdStudio.Application.Connections;
 
 public static class MigrationTargetMatcher
 {
-    public static bool Matches(ConnectionProfile target, ConnectionProfile candidate)
+    public static bool Matches(ConnectionProfile target, ConnectionProfile candidate) =>
+        target.Id == candidate.Id || MatchesDatabaseTarget(target, candidate);
+
+    internal static bool MatchesDatabaseTarget(ConnectionProfile target, ConnectionProfile candidate)
     {
-        if (target.Id == candidate.Id)
-            return true;
         var localTarget = IsLocal(target);
         var localCandidate = IsLocal(candidate);
         var comparison = OperatingSystem.IsWindows() && localTarget && localCandidate

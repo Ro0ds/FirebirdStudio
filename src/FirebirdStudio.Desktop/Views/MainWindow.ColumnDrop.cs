@@ -26,7 +26,7 @@ public sealed partial class MainWindow
     private async Task<bool> ConfirmAndStageColumnDropAsync(Window owner, ConnectionSessionInfo session,
         DatabaseMetadataObject table, IReadOnlyList<string> columns, string sql)
     {
-        if (!CanStageDeletion())
+        if (!TryAdmitDestructiveOperation(session))
             return false;
 
         var staged = false;
@@ -52,6 +52,7 @@ public sealed partial class MainWindow
         finally
         {
             _stagingRecordDeletion = false;
+            UpdatePendingRecordDeletionBanner();
         }
     }
 
