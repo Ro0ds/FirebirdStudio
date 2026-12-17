@@ -4,10 +4,15 @@ namespace FirebirdStudio.Application.Connections;
 
 public enum DatabaseWorkKind { QueuedSql, RunningSql, ManualTransaction, StagedDestruction, Auxiliary, Attachment, AdministrativeReservation }
 
-public enum AdministrativeRequestState { Waiting, AwaitingConfirmation, Approved, Reserved, Cancelled }
+public enum AdministrativeRequestState { Waiting, AwaitingConfirmation, Approved, Reserved, Executing, Cancelled, Completed, Failed, Unknown }
+
+public enum AdministrativeExecutionOutcome { Completed, Failed, Unknown }
+
+public enum AdministrativeCancellationResult { CancelledBeforeExecution, RequestedDuringExecution, AlreadyFinished }
 
 public sealed record AdministrativeRequestSnapshot(AdministrativeRequestState State,
-    IReadOnlyList<DatabaseWorkKind> Blockers, DatabaseOperationCoordinator.Confirmation? Confirmation);
+    IReadOnlyList<DatabaseWorkKind> Blockers, DatabaseOperationCoordinator.Confirmation? Confirmation,
+    bool CancellationRequested, AdministrativeExecutionOutcome? Outcome);
 
 /// <summary>Coordinates local work admission and administrative reservations for one app instance.</summary>
 public sealed class DatabaseOperationCoordinator
@@ -28,6 +33,9 @@ public sealed class DatabaseOperationCoordinator
 
         internal DatabaseOperationCoordinator Owner { get; }
         internal Confirmation? Challenge { get; set; }
+        internal ExecutionOwnership? Execution { get; set; }
+        internal bool CancellationRequested { get; set; }
+        internal AdministrativeExecutionOutcome? Outcome { get; set; }
         internal AdministrativeRequestState State { get; set; }
         public ConnectionProfile Target { get; }
         public DatabaseAvailabilityMode RequestedMode { get; }
@@ -38,17 +46,25 @@ public sealed class DatabaseOperationCoordinator
         internal Confirmation() { }
     }
 
+    public sealed class ExecutionOwnership
+    {
+        internal ExecutionOwnership() { }
+    }
+
     public sealed class Work : IDisposable
     {
         private readonly DatabaseOperationCoordinator _owner;
         internal ConnectionProfile Target { get; }
         internal DatabaseWorkKind Kind { get; set; }
+        internal Request? AdministrativeOwner { get; }
 
-        internal Work(DatabaseOperationCoordinator owner, ConnectionProfile target, DatabaseWorkKind kind)
+        internal Work(DatabaseOperationCoordinator owner, ConnectionProfile target, DatabaseWorkKind kind,
+            Request? administrativeOwner = null)
         {
             _owner = owner;
             Target = target;
             Kind = kind;
+            AdministrativeOwner = administrativeOwner;
         }
 
         public void MarkSqlRunning()
@@ -69,7 +85,7 @@ public sealed class DatabaseOperationCoordinator
     {
         lock (_sync)
         {
-            if (_requests.Any(request => request.State == AdministrativeRequestState.Reserved && Matches(target, request.Target)))
+            if (HasAdministrativeExclusion(target))
                 return null;
             var work = new Work(this, target, kind);
             _work.Add(work);
@@ -97,7 +113,7 @@ public sealed class DatabaseOperationCoordinator
             ValidateOwner(request);
             var blockers = Refresh(request);
             return new(request.State, blockers, request.State == AdministrativeRequestState.AwaitingConfirmation
-                ? request.Challenge : null);
+                ? request.Challenge : null, request.CancellationRequested, request.Outcome);
         }
     }
 
@@ -138,14 +154,84 @@ public sealed class DatabaseOperationCoordinator
         }
     }
 
-    public void Cancel(Request request)
+    public ExecutionOwnership? TryBeginExecution(Request request, Confirmation confirmation)
     {
         lock (_sync)
         {
             ValidateOwner(request);
+            if (request.State != AdministrativeRequestState.Reserved || !ReferenceEquals(request.Challenge, confirmation))
+                return null;
+            request.State = AdministrativeRequestState.Executing;
+            request.Challenge = null;
+            return request.Execution = new ExecutionOwnership();
+        }
+    }
+
+    /// <summary>Admits one attachment-preparation step for the executing owner on a matching target.</summary>
+    internal Work? TryBeginAdministrativePreparation(Request request, ExecutionOwnership ownership, ConnectionProfile target)
+    {
+        lock (_sync)
+        {
+            if (!OwnsExecution(request, ownership) || !Matches(request.Target, target) ||
+                HasAdministrativeExclusion(target, except: request) ||
+                _work.Any(work => work.AdministrativeOwner == request || Matches(work.Target, target)))
+                return null;
+            var work = new Work(this, target, DatabaseWorkKind.Attachment, request);
+            _work.Add(work);
+            Invalidate(target);
+            return work;
+        }
+    }
+
+    public bool TryRecordExecutionOutcome(Request request, ExecutionOwnership ownership, AdministrativeExecutionOutcome outcome)
+    {
+        if (!Enum.IsDefined(outcome))
+            throw new ArgumentOutOfRangeException(nameof(outcome));
+        lock (_sync)
+        {
+            if (!OwnsExecution(request, ownership))
+                return false;
+            request.Outcome = outcome;
+            return true;
+        }
+    }
+
+    /// <summary>Releases ownership after the caller has verified the operation can no longer affect the target.</summary>
+    public bool TryReleaseExecutionAfterVerification(Request request, ExecutionOwnership ownership)
+    {
+        lock (_sync)
+        {
+            if (!OwnsExecution(request, ownership) || request.Outcome is not { } outcome ||
+                _work.Any(work => work.AdministrativeOwner == request))
+                return false;
+
+            request.State = outcome switch
+            {
+                AdministrativeExecutionOutcome.Completed => AdministrativeRequestState.Completed,
+                AdministrativeExecutionOutcome.Failed => AdministrativeRequestState.Failed,
+                _ => AdministrativeRequestState.Unknown
+            };
+            request.Execution = null;
+            _requests.Remove(request);
+            return true;
+        }
+    }
+
+    public AdministrativeCancellationResult Cancel(Request request)
+    {
+        lock (_sync)
+        {
+            ValidateOwner(request);
+            if (request.State == AdministrativeRequestState.Executing)
+            {
+                request.CancellationRequested = true;
+                return AdministrativeCancellationResult.RequestedDuringExecution;
+            }
+            if (!_requests.Remove(request))
+                return AdministrativeCancellationResult.AlreadyFinished;
             request.State = AdministrativeRequestState.Cancelled;
             request.Challenge = null;
-            _requests.Remove(request);
+            return AdministrativeCancellationResult.CancelledBeforeExecution;
         }
     }
 
@@ -165,11 +251,11 @@ public sealed class DatabaseOperationCoordinator
 
     private DatabaseWorkKind[] Refresh(Request request)
     {
-        if (request.State is AdministrativeRequestState.Cancelled or AdministrativeRequestState.Reserved)
+        if (request.State is not (AdministrativeRequestState.Waiting or AdministrativeRequestState.AwaitingConfirmation or AdministrativeRequestState.Approved))
             return [];
 
         var blockers = _work.Where(work => Matches(work.Target, request.Target)).Select(work => work.Kind).ToHashSet();
-        if (_requests.Any(other => other.State == AdministrativeRequestState.Reserved && Matches(other.Target, request.Target)))
+        if (HasAdministrativeExclusion(request.Target))
             blockers.Add(DatabaseWorkKind.AdministrativeReservation);
 
         if (blockers.Count > 0)
@@ -185,7 +271,7 @@ public sealed class DatabaseOperationCoordinator
     private void Invalidate(ConnectionProfile target, Request? except = null)
     {
         foreach (var request in _requests)
-            if (request != except && Matches(request.Target, target))
+            if (request != except && request.State != AdministrativeRequestState.Executing && Matches(request.Target, target))
                 Reset(request);
     }
 
@@ -200,6 +286,16 @@ public sealed class DatabaseOperationCoordinator
         if (request.Owner != this)
             throw new ArgumentException("The request belongs to another coordinator.", nameof(request));
     }
+
+    private bool OwnsExecution(Request request, ExecutionOwnership ownership) =>
+        request.Owner == this && request.State == AdministrativeRequestState.Executing &&
+        ReferenceEquals(request.Execution, ownership);
+
+    private bool HasAdministrativeExclusion(ConnectionProfile target, Request? except = null) =>
+        _requests.Any(request => request != except &&
+            (request.State is AdministrativeRequestState.Reserved or AdministrativeRequestState.Executing) &&
+            Matches(request.Target, target)) ||
+        _work.Any(work => work.AdministrativeOwner is not null && work.AdministrativeOwner != except && Matches(work.Target, target));
 
     private static bool Matches(ConnectionProfile first, ConnectionProfile second) => MigrationTargetMatcher.MatchesDatabaseTarget(first, second);
 }

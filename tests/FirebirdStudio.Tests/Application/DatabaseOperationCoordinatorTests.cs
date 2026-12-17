@@ -133,6 +133,189 @@ public sealed class DatabaseOperationCoordinatorTests
         Assert.NotEqual(await reserve, admitted is not null);
     }
 
+    [Fact]
+    public async Task CancellationAndExecutionAcquisitionHaveOneOrdering()
+    {
+        var coordinator = new DatabaseOperationCoordinator();
+        var target = Profile("main.fdb");
+        var (request, confirmation) = Reserve(coordinator, target);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var begin = Task.Run(async () =>
+        {
+            await ready.Task;
+            return coordinator.TryBeginExecution(request, confirmation);
+        });
+        var cancel = Task.Run(async () =>
+        {
+            await ready.Task;
+            return coordinator.Cancel(request);
+        });
+        ready.SetResult();
+        await Task.WhenAll(begin, cancel);
+
+        var snapshot = coordinator.Inspect(request);
+        if (await begin is { } ownership)
+        {
+            Assert.Equal(AdministrativeCancellationResult.RequestedDuringExecution, await cancel);
+            Assert.Equal(AdministrativeRequestState.Executing, snapshot.State);
+            Assert.True(snapshot.CancellationRequested);
+            Assert.Null(coordinator.TryBeginWork(target, DatabaseWorkKind.RunningSql));
+            Assert.True(coordinator.TryRecordExecutionOutcome(request, ownership, AdministrativeExecutionOutcome.Failed));
+            Assert.True(coordinator.TryReleaseExecutionAfterVerification(request, ownership));
+        }
+        else
+        {
+            Assert.Equal(AdministrativeCancellationResult.CancelledBeforeExecution, await cancel);
+            Assert.Equal(AdministrativeRequestState.Cancelled, snapshot.State);
+            Assert.False(snapshot.CancellationRequested);
+            using var admitted = coordinator.TryBeginWork(target, DatabaseWorkKind.RunningSql);
+            Assert.NotNull(admitted);
+        }
+        Assert.Null(coordinator.TryBeginExecution(request, confirmation));
+    }
+
+    [Fact]
+    public void CancellationBeforeExecutionInvalidatesTheReservation()
+    {
+        var coordinator = new DatabaseOperationCoordinator();
+        var (request, approval) = Reserve(coordinator, Profile("main.fdb"));
+        Assert.Equal(AdministrativeCancellationResult.CancelledBeforeExecution, coordinator.Cancel(request));
+        Assert.Null(coordinator.TryBeginExecution(request, approval));
+        Assert.Equal(AdministrativeCancellationResult.AlreadyFinished, coordinator.Cancel(request));
+    }
+
+    [Fact]
+    public async Task OnlyOneCallerCanStartExecutionFromTheSameReservation()
+    {
+        var coordinator = new DatabaseOperationCoordinator();
+        var (request, approval) = Reserve(coordinator, Profile("main.fdb"));
+        var acquisitions = await Task.WhenAll(Task.Run(() => coordinator.TryBeginExecution(request, approval)),
+            Task.Run(() => coordinator.TryBeginExecution(request, approval)));
+        Assert.Single(acquisitions, owner => owner is not null);
+        Assert.False(coordinator.IsReservationCurrent(request, approval));
+        Assert.Equal(AdministrativeRequestState.Executing, coordinator.Inspect(request).State);
+    }
+
+    [Fact]
+    public void ChangedAvailabilityAndCancellationKeepExecutionExclusive()
+    {
+        var coordinator = new DatabaseOperationCoordinator();
+        var target = Profile("main.fdb");
+        var alias = target with { Id = Guid.NewGuid(), Host = "localhost" };
+        var (request, approval) = Reserve(coordinator, target);
+        var owner = Assert.IsType<DatabaseOperationCoordinator.ExecutionOwnership>(coordinator.TryBeginExecution(request, approval));
+        var competing = coordinator.Enqueue(alias, DatabaseAvailabilityMode.Normal);
+
+        coordinator.RecordAvailability(alias, new(DatabaseAvailabilityMode.Unknown, DatabaseAvailabilitySource.Services, DateTimeOffset.UtcNow));
+        Assert.Equal(AdministrativeCancellationResult.RequestedDuringExecution, coordinator.Cancel(request));
+        Assert.Equal(AdministrativeRequestState.Executing, coordinator.Inspect(request).State);
+        Assert.True(coordinator.Inspect(request).CancellationRequested);
+        Assert.Null(coordinator.TryBeginExecution(request, approval));
+        Assert.Null(coordinator.TryBeginWork(alias, DatabaseWorkKind.Attachment));
+        Assert.Equal(DatabaseWorkKind.AdministrativeReservation, Assert.Single(coordinator.Inspect(competing).Blockers));
+        Assert.False(coordinator.TryReserve(competing, approval));
+        var (independent, independentApproval) = Reserve(coordinator, Profile("other.fdb"));
+        Assert.NotNull(coordinator.TryBeginExecution(independent, independentApproval));
+
+        Assert.False(coordinator.TryReleaseExecutionAfterVerification(request, owner));
+        Assert.True(coordinator.TryRecordExecutionOutcome(request, owner, AdministrativeExecutionOutcome.Unknown));
+        Assert.Equal(AdministrativeExecutionOutcome.Unknown, coordinator.Inspect(request).Outcome);
+        Assert.Equal(AdministrativeRequestState.Executing, coordinator.Inspect(request).State);
+        Assert.Null(coordinator.TryBeginWork(alias, DatabaseWorkKind.Auxiliary));
+        Assert.Null(coordinator.Inspect(competing).Confirmation);
+
+        Assert.True(coordinator.TryReleaseExecutionAfterVerification(request, owner));
+        Assert.Equal(AdministrativeRequestState.Unknown, coordinator.Inspect(request).State);
+        Assert.Equal(AdministrativeCancellationResult.AlreadyFinished, coordinator.Cancel(request));
+        var fresh = Confirmation(coordinator, competing);
+        Assert.True(coordinator.TryApprove(competing, fresh));
+        Assert.True(coordinator.TryReserve(competing, fresh));
+    }
+
+    [Theory]
+    [InlineData(AdministrativeExecutionOutcome.Completed, AdministrativeRequestState.Completed)]
+    [InlineData(AdministrativeExecutionOutcome.Failed, AdministrativeRequestState.Failed)]
+    [InlineData(AdministrativeExecutionOutcome.Unknown, AdministrativeRequestState.Unknown)]
+    public void OnlyTheCurrentOwnerCanPrepareAndReleaseAfterItsWorkDrains(
+        AdministrativeExecutionOutcome outcome, AdministrativeRequestState expected)
+    {
+        var coordinator = new DatabaseOperationCoordinator();
+        var foreignCoordinator = new DatabaseOperationCoordinator();
+        var target = Profile("main.fdb");
+        var alias = target with { Id = Guid.NewGuid() };
+        var unrelated = Profile("other.fdb");
+        var (request, approval) = Reserve(coordinator, target);
+        var (sibling, siblingApproval) = Reserve(coordinator, unrelated);
+        var (foreign, foreignApproval) = Reserve(foreignCoordinator, target);
+        var owner = Assert.IsType<DatabaseOperationCoordinator.ExecutionOwnership>(coordinator.TryBeginExecution(request, approval));
+        var siblingOwner = Assert.IsType<DatabaseOperationCoordinator.ExecutionOwnership>(coordinator.TryBeginExecution(sibling, siblingApproval));
+        var foreignOwner = Assert.IsType<DatabaseOperationCoordinator.ExecutionOwnership>(foreignCoordinator.TryBeginExecution(foreign, foreignApproval));
+        var invalid = new DatabaseOperationCoordinator.ExecutionOwnership();
+        foreach (var token in new[] { invalid, siblingOwner, foreignOwner })
+        {
+            Assert.Null(coordinator.TryBeginAdministrativePreparation(request, token, alias));
+            Assert.False(coordinator.TryRecordExecutionOutcome(request, token, outcome));
+            Assert.False(coordinator.TryReleaseExecutionAfterVerification(request, token));
+        }
+        Assert.Null(coordinator.TryBeginAdministrativePreparation(foreign, foreignOwner, target));
+        Assert.Null(coordinator.TryBeginAdministrativePreparation(request, owner, unrelated));
+        using (var preparation = coordinator.TryBeginAdministrativePreparation(request, owner, alias))
+        {
+            Assert.NotNull(preparation);
+            Assert.Null(coordinator.TryBeginAdministrativePreparation(request, owner, alias));
+            Assert.Null(coordinator.TryBeginWork(alias, DatabaseWorkKind.Attachment));
+            Assert.True(coordinator.TryRecordExecutionOutcome(request, owner, outcome));
+            Assert.False(coordinator.TryReleaseExecutionAfterVerification(request, owner));
+        }
+        Assert.True(coordinator.TryReleaseExecutionAfterVerification(request, owner));
+        Assert.Equal(expected, coordinator.Inspect(request).State);
+        using (var ordinary = coordinator.TryBeginWork(alias, DatabaseWorkKind.Attachment))
+            Assert.NotNull(ordinary);
+        var (replacement, replacementApproval) = Reserve(coordinator, alias);
+        Assert.NotNull(coordinator.TryBeginExecution(replacement, replacementApproval));
+        Assert.Null(coordinator.TryBeginAdministrativePreparation(request, owner, alias));
+        Assert.Null(coordinator.TryBeginAdministrativePreparation(replacement, owner, alias));
+        Assert.False(coordinator.TryRecordExecutionOutcome(request, owner, outcome));
+        Assert.False(coordinator.TryReleaseExecutionAfterVerification(request, owner));
+    }
+
+    [Fact]
+    public void PreparationBlocksAnyAdditionalTargetMatchedByItsLocator()
+    {
+        var coordinator = new DatabaseOperationCoordinator();
+        var primary = Profile("main.fdb");
+        var embedded = primary with { Id = Guid.NewGuid(), ServerType = ConnectionServerType.Embedded };
+        var otherPort = primary with { Id = Guid.NewGuid(), Port = primary.Port + 1 };
+        var (request, approval) = Reserve(coordinator, primary);
+        var owner = Assert.IsType<DatabaseOperationCoordinator.ExecutionOwnership>(coordinator.TryBeginExecution(request, approval));
+
+        using (var conflicting = coordinator.TryBeginWork(otherPort, DatabaseWorkKind.Attachment))
+        {
+            Assert.NotNull(conflicting);
+            Assert.Null(coordinator.TryBeginAdministrativePreparation(request, owner, embedded));
+        }
+        using (var preparation = coordinator.TryBeginAdministrativePreparation(request, owner, embedded))
+        {
+            Assert.NotNull(preparation);
+            Assert.Null(coordinator.TryBeginWork(otherPort, DatabaseWorkKind.Attachment));
+            var competing = coordinator.Enqueue(otherPort, DatabaseAvailabilityMode.FullShutdown);
+            Assert.Contains(DatabaseWorkKind.AdministrativeReservation, coordinator.Inspect(competing).Blockers);
+        }
+        using var reopened = coordinator.TryBeginWork(otherPort, DatabaseWorkKind.Attachment);
+        Assert.NotNull(reopened);
+        Assert.Null(coordinator.TryBeginWork(primary, DatabaseWorkKind.Attachment));
+    }
+
+    private static (DatabaseOperationCoordinator.Request Request, DatabaseOperationCoordinator.Confirmation Confirmation)
+        Reserve(DatabaseOperationCoordinator coordinator, ConnectionProfile target)
+    {
+        var request = coordinator.Enqueue(target, DatabaseAvailabilityMode.SingleUser);
+        var confirmation = Confirmation(coordinator, request);
+        Assert.True(coordinator.TryApprove(request, confirmation));
+        Assert.True(coordinator.TryReserve(request, confirmation));
+        return (request, confirmation);
+    }
+
     private static DatabaseOperationCoordinator.Confirmation Confirmation(DatabaseOperationCoordinator coordinator,
         DatabaseOperationCoordinator.Request request)
     {
