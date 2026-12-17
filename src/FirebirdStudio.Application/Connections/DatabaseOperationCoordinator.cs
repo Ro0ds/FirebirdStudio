@@ -35,6 +35,10 @@ public sealed class DatabaseOperationCoordinator
         internal Confirmation? Challenge { get; set; }
         internal ExecutionOwnership? Execution { get; set; }
         internal bool CancellationRequested { get; set; }
+        internal bool PreflightInvalidated { get; set; }
+        internal bool DispatchAuthorized { get; set; }
+        internal ConnectionProfile? ResolvedTarget { get; set; }
+        internal AdministrativeModePreview? Preflight { get; init; }
         internal AdministrativeExecutionOutcome? Outcome { get; set; }
         internal AdministrativeRequestState State { get; set; }
         public ConnectionProfile Target { get; }
@@ -94,13 +98,16 @@ public sealed class DatabaseOperationCoordinator
         }
     }
 
-    public Request Enqueue(ConnectionProfile target, DatabaseAvailabilityMode requestedMode)
+    public Request Enqueue(ConnectionProfile target, DatabaseAvailabilityMode requestedMode) =>
+        Enqueue(target, requestedMode, null);
+
+    internal Request Enqueue(ConnectionProfile target, DatabaseAvailabilityMode requestedMode, AdministrativeModePreview? preflight)
     {
         if (!Enum.IsDefined(requestedMode) || requestedMode == DatabaseAvailabilityMode.Unknown)
             throw new ArgumentOutOfRangeException(nameof(requestedMode));
         lock (_sync)
         {
-            var request = new Request(this, target, requestedMode);
+            var request = new Request(this, target, requestedMode) { Preflight = preflight };
             _requests.Add(request);
             return request;
         }
@@ -183,6 +190,38 @@ public sealed class DatabaseOperationCoordinator
         }
     }
 
+    internal bool TryBindResolvedTarget(Request request, ExecutionOwnership ownership, ConnectionProfile target)
+    {
+        lock (_sync)
+        {
+            if (!OwnsExecution(request, ownership) || request.DispatchAuthorized || request.ResolvedTarget is not null ||
+                target != (request.Target with { Database = target.Database }) ||
+                !_work.Any(work => work.AdministrativeOwner == request) || !IsTargetClear(request, target))
+                return false;
+            request.ResolvedTarget = target;
+            Invalidate(target, except: request);
+            return true;
+        }
+    }
+
+    internal bool TryAuthorizeDispatch(Request request, ExecutionOwnership ownership, CancellationToken token)
+    {
+        lock (_sync)
+        {
+            if (!OwnsExecution(request, ownership) || token.IsCancellationRequested || request.CancellationRequested ||
+                request.PreflightInvalidated || request.DispatchAuthorized || request.ResolvedTarget is not { } target ||
+                !_work.Any(work => work.AdministrativeOwner == request) ||
+                !IsTargetClear(request, request.Target) || !IsTargetClear(request, target))
+                return false;
+            request.DispatchAuthorized = true;
+            return true;
+        }
+    }
+
+    private bool IsTargetClear(Request request, ConnectionProfile target) =>
+        !HasAdministrativeExclusion(target, except: request) &&
+        !_work.Any(work => work.AdministrativeOwner != request && Matches(work.Target, target));
+
     public bool TryRecordExecutionOutcome(Request request, ExecutionOwnership ownership, AdministrativeExecutionOutcome outcome)
     {
         if (!Enum.IsDefined(outcome))
@@ -245,7 +284,13 @@ public sealed class DatabaseOperationCoordinator
                 return;
             _observations[target.Id] = (target, observation);
             if (previous?.Mode != observation.Mode)
+            {
+                foreach (var request in _requests)
+                    if (request.State == AdministrativeRequestState.Executing && !request.DispatchAuthorized &&
+                        MatchesRequest(request, target))
+                        request.PreflightInvalidated = true;
                 Invalidate(target);
+            }
         }
     }
 
@@ -294,8 +339,11 @@ public sealed class DatabaseOperationCoordinator
     private bool HasAdministrativeExclusion(ConnectionProfile target, Request? except = null) =>
         _requests.Any(request => request != except &&
             (request.State is AdministrativeRequestState.Reserved or AdministrativeRequestState.Executing) &&
-            Matches(request.Target, target)) ||
+            MatchesRequest(request, target)) ||
         _work.Any(work => work.AdministrativeOwner is not null && work.AdministrativeOwner != except && Matches(work.Target, target));
 
     private static bool Matches(ConnectionProfile first, ConnectionProfile second) => MigrationTargetMatcher.MatchesDatabaseTarget(first, second);
+
+    private static bool MatchesRequest(Request request, ConnectionProfile target) =>
+        Matches(request.Target, target) || request.ResolvedTarget is { } resolved && Matches(resolved, target);
 }

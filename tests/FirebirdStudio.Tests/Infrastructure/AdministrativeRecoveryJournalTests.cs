@@ -102,7 +102,7 @@ public sealed class AdministrativeRecoveryJournalTests : IDisposable
     [InlineData("{\"Version\":1,\"Version\":1,\"Records\":[]}", Corrupt)]
     [InlineData("{\"Version\":1,\"Records\":[null]}", Corrupt)]
     [InlineData("{\"Version\":1,\"Records\":[],\"Password\":\"unexpected\"}", Corrupt)]
-    [InlineData("{\"Version\":2,\"FutureRecords\":[]}", UnsupportedVersion)]
+    [InlineData("{\"Version\":3,\"FutureRecords\":[]}", UnsupportedVersion)]
     public async Task InvalidJournalIsRejectedAndRetained(string contents, AdministrativeJournalStatus expected)
     {
         Directory.CreateDirectory(_directory);

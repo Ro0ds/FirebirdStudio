@@ -13,10 +13,20 @@ public sealed record AdministrativeTargetLocator(ConnectionServerType Transport,
 
 public enum AdministrativeRecoveryPhase { Prepared, SubmissionPending, OutcomeVerified, Resolved }
 
+/// <summary>Database header evidence. Paths and GUIDs can be shared by aliases and physical copies.</summary>
+public sealed record AdministrativeDatabaseIdentity(string DatabasePath, Version Ods, DateTime CreationDate, Guid? DatabaseGuid)
+{
+    public bool IsUsable() => !string.IsNullOrWhiteSpace(DatabasePath) && Ods is { Major: >= 11 } &&
+        CreationDate != default && DatabaseGuid != Guid.Empty && (Ods.Major < 13 || DatabaseGuid.HasValue);
+}
+
+public sealed record AdministrativeModePreview(AdministrativeTargetLocator Target, AdministrativeDatabaseIdentity Identity,
+    DatabaseAvailabilityMode Mode, DateTimeOffset ObservedAtUtc);
+
 public sealed record AdministrativeRecoveryRecord(Guid OperationId, AdministrativeTargetLocator Target,
     DatabaseAvailabilityMode OriginalMode, DatabaseAvailabilityMode RequestedMode, AdministrativeRecoveryPhase Phase,
     AdministrativeExecutionOutcome? Outcome, DatabaseAvailabilityMode? ObservedMode, bool RestorationPending,
-    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, AdministrativeDatabaseIdentity? Identity = null);
 
 public enum AdministrativeJournalStatus { Success, Conflict, InvalidRecord, Corrupt, UnsupportedVersion, StorageFailure }
 

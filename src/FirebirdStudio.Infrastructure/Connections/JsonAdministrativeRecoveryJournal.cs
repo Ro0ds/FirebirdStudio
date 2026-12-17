@@ -9,7 +9,7 @@ namespace FirebirdStudio.Infrastructure.Connections;
 
 public sealed class JsonAdministrativeRecoveryJournal : IAdministrativeRecoveryJournal
 {
-    private const int CurrentVersion = 1;
+    private const int CurrentVersion = 2;
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
@@ -100,11 +100,12 @@ public sealed class JsonAdministrativeRecoveryJournal : IAdministrativeRecoveryJ
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(nameof(JournalFile.Version), out var element) ||
                 element.ValueKind != JsonValueKind.Number || !element.TryGetInt32(out var version))
                 return (AdministrativeJournalStatus.Corrupt, []);
-            if (version != CurrentVersion)
+            if (version is not (1 or CurrentVersion))
                 return (AdministrativeJournalStatus.UnsupportedVersion, []);
 
             var journal = root.Deserialize<JournalFile>(Options);
-            if (journal?.Records is not { } records || records.Any(record => !IsValid(record)) ||
+            if (journal?.Records is not { } records || records.Any(record => !IsValid(record) ||
+                    (version == 1 && record.Identity is not null)) ||
                 records.Select(record => record.OperationId).Distinct().Count() != records.Count)
                 return (AdministrativeJournalStatus.Corrupt, []);
             return (AdministrativeJournalStatus.Success, records);
@@ -157,6 +158,7 @@ public sealed class JsonAdministrativeRecoveryJournal : IAdministrativeRecoveryJ
 
     private static bool IsValid(AdministrativeRecoveryRecord? record) =>
         record is { Target: { } target } && record.OperationId != Guid.Empty &&
+        (record.Identity is null || record.Identity.IsUsable()) &&
         !string.IsNullOrWhiteSpace(target.Database) &&
         (target.Transport switch
         {
@@ -188,7 +190,7 @@ public sealed class JsonAdministrativeRecoveryJournal : IAdministrativeRecoveryJ
     {
         if (current is null)
             return next.Phase == Prepared;
-        return current.Target == next.Target && current.OriginalMode == next.OriginalMode &&
+        return current.Target == next.Target && current.Identity == next.Identity && current.OriginalMode == next.OriginalMode &&
             current.RequestedMode == next.RequestedMode && current.CreatedAtUtc == next.CreatedAtUtc &&
             current.UpdatedAtUtc < next.UpdatedAtUtc &&
             (!current.RestorationPending || next.RestorationPending || next.Phase == Resolved) &&

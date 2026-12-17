@@ -196,6 +196,11 @@ public sealed class FirebirdSessionManager : IFirebirdSessionManager, IAsyncDisp
             .OrderBy(session => session.ProfileName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
+    internal DatabaseOperationCoordinator Administration => _administration;
+
+    internal bool HasAdministrativeAttachments(ConnectionProfile target) =>
+        _sessions.Values.Any(session => MigrationTargetMatcher.MatchesDatabaseTarget(target, session.Profile));
+
     public DatabaseOperationCoordinator.Work? TryTrackSessionWork(ConnectionSessionInfo session, DatabaseWorkKind kind) =>
         _sessions.TryGetValue(session.ProfileId, out var current) && current.Info == session && !current.IsClosing
             ? _administration.TryBeginWork(current.Profile, kind) : null;

@@ -38,7 +38,10 @@ internal static class FirebirdAvailability
         return new(mode, source, DateTimeOffset.UtcNow);
     }
 
-    internal static async Task<DatabaseAvailabilityMode> ReadServicesAsync(ConnectionProfile profile, string password, CancellationToken token)
+    internal static async Task<DatabaseAvailabilityMode> ReadServicesAsync(ConnectionProfile profile, string password, CancellationToken token) =>
+        FromHeader(await ReadHeaderAsync(profile, password, token).ConfigureAwait(false));
+
+    internal static async Task<IReadOnlyList<string>> ReadHeaderAsync(ConnectionProfile profile, string password, CancellationToken token)
     {
         var connectionString = FirebirdConnectionStringFactory.Build(profile, password, poolingOverride: false);
         var output = new List<string>();
@@ -65,7 +68,7 @@ internal static class FirebirdAvailability
             await ((Task)execute.Invoke(statistics, BindingFlags.DoNotWrapExceptions, null, [token], null)!)
                 .ConfigureAwait(false);
         }
-        return FromHeader(output);
+        return output;
     }
 
     private sealed class ServiceOutput(List<string> lines)
